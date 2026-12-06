@@ -1,0 +1,6 @@
+exe sha256 : 4e53f2a273b2ee036f75f4e82c0c0b46abbe1ed8d833613a0e4d94721efc2203
+dll sha256 : 65980025c30521423887c0823dd0fda7469599d22dd8b448469893e951d8b675
+hidden stub: dll+0x534  seed=0xea223344  salt=0xc2b2ae35
+spell      : nN0IvjJzQO60pFdq
+decoy (A)  : n1ghtm4r3_sp3ll_st1ll_h0lds_y0u_tight
+flag  (B)  : bi0sCTF{y0ur...1s_0v3r}
