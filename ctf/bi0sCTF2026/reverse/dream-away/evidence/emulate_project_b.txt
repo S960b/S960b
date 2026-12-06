@@ -1,0 +1,3 @@
+initialize: ('OK', 0)
+dispatcher steps: 2927, last=('ERR', 'Invalid memory read (UC_ERR_READ_UNMAPPED)')
+0x381effc0 b'bi0sCTF{y0ur_n1..._1s_0v3r}'
