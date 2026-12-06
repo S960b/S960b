@@ -1,0 +1,45 @@
+# bi0sCTF 2026
+
+[English version](README.md)
+
+- **Даты:** 5 декабря 2026, 07:00 EET - 6 декабря 2026, 19:00 EET (36 часов)
+- **Формат:** Jeopardy / task-based, онлайн
+- **Организатор:** [bi0s](https://ctftime.org/team/662)
+- **Платформа:** https://ctf.bi0s.in/
+- **CTFtime:** https://ctftime.org/event/3480/
+- **Рейтинговый вес:** 79,51 (предварительный, до завершения голосования)
+- **Формат флага:** зависит от задания, например `bi0sCTF{...}` и `bi0s{...}`
+- **Контекст:** международное соревнование по кибербезопасности с задачами на современные уязвимости и исследовательские навыки.
+
+Структура: `<категория>/<задача>/` с файлами `README.md` (условие задачи), `solve.md` (путь решения), `scripts/` (солвер и инструменты), `assets/` (исходные файлы), где применимо.
+
+Правила для этой папки:
+
+- Английская и русская версии публикуются в репозитории: `README.md`, `README.ru.md`, `solve.md`, `solve.ru.md`.
+- Полные флаги не публикуются; хосты инстансов маскируются как `<host>`.
+- Тяжёлые артефакты не копируются; вместо них указываются путь и команда генерации.
+
+Райтапы подготовлены после окончания соревнования.
+
+## Решённые задачи
+
+14 уникальных задач по предоставленному списку. ReportForge учтён один раз. Баллы приведены по списку решений, а не как подтверждённый итоговый командный результат.
+
+| Задача | Баллы | Райтап |
+| --- | ---: | --- |
+| [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | — |
+| [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Райтап](reverse/dream-away/README.ru.md) |
+| [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | — |
+| [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | — |
+| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | — |
+| [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | — |
+| [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | — |
+| [ReportForge](https://ctf.bi0s.in/challenge/24) | 100 | — |
+| [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | — |
+| [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
+| [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | — |
+| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
+| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
+| [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
+
+Опубликовано: 1 из 14.
