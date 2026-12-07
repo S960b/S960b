@@ -1,0 +1,24 @@
+偎
+頁頄Ą
+ăāҽSERIALx_PROTOCOL
+Determines the protocol or purpose of a serial port
+SERIALx_BAUD
+Configures the serial communication speed
+Telemetry ports
+Used for communication between autopilot and ground station
+SRx_*
+Parameters associated with telemetry stream rates
+Drone Telemetry Configuration:
+Vehicle: DR-204
+Mission: SpeedRun
+Communication protocol: MAVLink 2
+SERIAL1_PROTOCOL: 2
+SERIAL1_BAUD: 57
+Telemetry stream rates:
+SR1_POSITION: Enabled
+Ground Station Details:
+IP Address: 192.168.56.110
+Port: 14550
+Connection Status: Pending
+Final landing confirmation awaited.
+唁

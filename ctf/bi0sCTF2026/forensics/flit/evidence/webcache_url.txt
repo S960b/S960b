@@ -1,0 +1,5 @@
+# WebCache URL fragment (utf-16le strings from WebCacheV01.dat)
+# $ strings -el AppData/Local/Microsoft/Windows/WebCache/WebCacheV01.dat | grep -i flyWithMe
+# $ strings -el ... | grep -i 192.168
+http://192.168.204.151:8000/flyWithMe.zip
+flyWithMe[1].zip

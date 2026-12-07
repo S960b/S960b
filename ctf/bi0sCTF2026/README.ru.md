@@ -27,7 +27,7 @@
 
 | Задача | Баллы | Райтап |
 | --- | ---: | --- |
-| [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | — |
+| [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | [Райтап](forensics/flit/README.ru.md) |
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Райтап](reverse/dream-away/README.ru.md) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | — |
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | — |
@@ -42,4 +42,4 @@
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 1 из 14.
+Опубликовано: 2 из 14.

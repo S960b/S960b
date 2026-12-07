@@ -1,0 +1,36 @@
+first GPS: TimeUS 113.792798  week 2447 ms 477386600  fix 2026-12-04 12:36:26.600000  (raw GPS time)
+UTC (= GPS - 18 s): 2026-12-04 12:36:08.600000
+boot UTC (GPS-derived): 2026-12-04 12:34:14.807202
+RTC epoch microsec: 1796387768468962 at TimeUS 113642025 -> boot 2026-12-04 12:34:14.826937+00:00 (alternative)
+
+firmware/start lines:
+     113.641  Arming motors
+     113.642  ArduCopter V4.8.0-dev (da4c6314)
+     113.642  906e4fe5465a4bf99239439a87bf2c57
+     113.642  Param space used: 245/4096
+
+initial position (first POS record):
+  TimeUS 113.653  13.0541999, 80.2837001  alt 10.08
+  rounded to 2 decimals: 13.05, 80.28
+
+MODE records (UTC):
+  TimeUS   113.641  2026-12-04 12:36:08.448394  mode 4  num 4  rsn 2
+  TimeUS   113.642  2026-12-04 12:36:08.449227  mode 4  num 4  rsn 2
+  TimeUS   195.500  2026-12-04 12:37:30.307304  mode 5  num 5  rsn 2
+  TimeUS   209.625  2026-12-04 12:37:44.432485  mode 4  num 4  rsn 2
+  TimeUS   312.497  2026-12-04 12:39:27.304653  mode 2  num 2  rsn 2
+  TimeUS   320.957  2026-12-04 12:39:35.764601  mode 4  num 4  rsn 2
+  TimeUS   334.070  2026-12-04 12:39:48.876854  mode 9  num 9  rsn 2
+  TimeUS   429.905  2026-12-04 12:41:24.711838  mode 4  num 4  rsn 2
+  TimeUS   440.227  2026-12-04 12:41:35.034374  mode 4  num 4  rsn 2
+  TimeUS   512.877  2026-12-04 12:42:47.684469  mode 5  num 5  rsn 2
+  TimeUS   529.350  2026-12-04 12:43:04.157044  mode 4  num 4  rsn 2
+  TimeUS   574.533  2026-12-04 12:43:49.339797  mode 2  num 2  rsn 2
+  TimeUS   587.832  2026-12-04 12:44:02.639475  mode 4  num 4  rsn 2
+  TimeUS   611.375  2026-12-04 12:44:26.182554  mode 9  num 9  rsn 2
+
+MODE records total: 14
+strict mode changes (mode differs from previous record): 11
+records after the first record: 13
+duplicate records (repeat the current mode): 2
+final transition UTC: 2026-12-04 12:44:26.182554

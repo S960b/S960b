@@ -27,7 +27,7 @@ Writeups were prepared after the competition ended.
 
 | Challenge | Points | Write-up |
 | --- | ---: | --- |
-| [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | — |
+| [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | [Write-up](forensics/flit/) |
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Write-up](reverse/dream-away/) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | — |
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | — |
@@ -42,4 +42,4 @@ Writeups were prepared after the competition ended.
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 1 of 14.
+Published: 2 of 14.
