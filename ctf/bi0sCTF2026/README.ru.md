@@ -37,9 +37,9 @@
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 100 | — |
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | — |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
-| [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | — |
+| [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Райтап](reverse/blinds/README.ru.md) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 2 из 14.
+Опубликовано: 3 из 14.

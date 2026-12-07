@@ -1,0 +1,8 @@
+{
+  "interaction": {
+    "type": "script",
+    "path": "libfridagadget.script.so",
+    "on_change": "ignore"
+  },
+  "runtime": "qjs"
+}

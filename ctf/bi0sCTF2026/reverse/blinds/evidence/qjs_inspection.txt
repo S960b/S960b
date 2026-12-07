@@ -1,0 +1,43 @@
+QuickJS bytecode version: 2
+Script size: 971
+Script SHA-256: 0f0126546edff00fd118708a05685bc639019cc1a17e1740675f8dd1b76e8f9f
+Atoms: 35, bytecode begins at 0x17e
+  00: Java
+  01: perform
+  02: /blinds-hooks.js
+  03: CardLayout
+  04: KeySchedule
+  05: ShuffleCore
+  06: Sealer
+  07: use
+  08: com.example.blinds.CardLayout
+  09: com.example.blinds.KeySchedule
+  10: com.example.blinds.ShuffleCore
+  11: com.example.blinds.Sealer
+  12: mix_bytes
+  13: implementation
+  14: apply_mask
+  15: data
+  16: seed
+  17: rowOrder
+  18: colOrder
+  19: orig
+  20: k
+  21: i
+  22: row
+  23: col
+  24: get_row_order
+  25: get_column_order
+  26: floor
+  27: mask
+  28: previous
+  29: maskIdx
+  30: curByte
+  31: maskByte
+  32: mixed
+  33: outByte
+  34: get_mask_table
+Signature 'mask index (i * 17 + 9) % 50': 0x371
+Signature 'initial chain byte = 0x39': 0x366
+Signature 'CardLayout row/column selectors': 0x217
+No execution of APK or QJS script performed

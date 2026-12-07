@@ -37,9 +37,9 @@ Writeups were prepared after the competition ended.
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 100 | — |
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | — |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
-| [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | — |
+| [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Write-up](reverse/blinds/) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 2 of 14.
+Published: 3 of 14.

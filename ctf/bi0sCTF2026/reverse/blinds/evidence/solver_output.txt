@@ -1,0 +1,6 @@
+Java decoy: 50/50 roundtrip; prefix does not match bi0s format
+Java QJS hook: 50/50 roundtrip; fragment offset=10; fragment length=16
+Native hooked PLT: 50/50 roundtrip; fragment offset=0; length=28
+Full candidate: bi0s{...} [masked for repository]
+Candidate SHA-256: c3b76ef24eb52d84073cfb518d37a914e60214bac59e3f1c983110f42d7f6cb7
+External platform verification: not performed by this script

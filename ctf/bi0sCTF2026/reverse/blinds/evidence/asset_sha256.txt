@@ -1,0 +1,7 @@
+6e24b363d9a53b3f4f9cd41ec94aafe9659213bb38056585badfc3c69711e119  assets/classes3.dex
+98b8a0ae20d531810455d57cfb0626aa2ee90c4f4f69f56d1337ab51b4749b00  assets/libblinds.so
+cc421621c5f36b22f09e9cd2af9badb32ef5b9de8150021eca6ad3167d3087ae  assets/libfridagadget.config.so
+0f0126546edff00fd118708a05685bc639019cc1a17e1740675f8dd1b76e8f9f  assets/libfridagadget.script.so
+
+Original challenge APK (not included):
+7f30e05928f559f4bcde3b28c071c254eda5ac299ae37a40dacfb7ec0acf552c  blinds.apk
