@@ -35,11 +35,11 @@
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | [Райтап](misc/the-waiting-game/README.ru.md) |
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | [Райтап](crypto/board-of-directors/README.ru.md) |
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 200 | [Райтап](misc/reportforge/README.ru.md) |
-| [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | — |
+| [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | [Райтап](hardware/last-voyage/README.ru.md) |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Райтап](reverse/blinds/README.ru.md) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 9 из 14.
+Опубликовано: 10 из 14.

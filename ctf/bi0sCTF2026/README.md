@@ -35,11 +35,11 @@ Writeups were prepared after the competition ended.
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | [Write-up (RU)](misc/the-waiting-game/) |
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | [Write-up (RU)](crypto/board-of-directors/) |
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 200 | [Write-up (RU)](misc/reportforge/) |
-| [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | — |
+| [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | [Write-up](hardware/last-voyage/) |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Write-up](reverse/blinds/) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 9 of 14.
+Published: 10 of 14.
