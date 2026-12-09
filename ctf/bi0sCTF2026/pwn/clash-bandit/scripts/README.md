@@ -1,5 +1,10 @@
-# Tooling inventory / Инструменты
+# Scripts / Скрипты
 
-The supplied revised archive contains `check.py`, `conn.py`, `exploit.py`, `getflag.py` and `probe_rpc.py`. All five passed Python syntax parsing. They were not executed against any network service. The working transaction and instance automation is not included in this public review.
+Working local review utilities (Python 3, standard library only):
 
-Исправленный архив содержит пять перечисленных скриптов. Все прошли синтаксический разбор Python. Сетевые скрипты при проверке не запускались; рабочая автоматизация транзакций и инстанса не публикуется.
+- [inspect_archive.py](inspect_archive.py): CRC, file sizes, SHA-256 and Python syntax in the original ZIP, without executing archived code.
+- [check_setup.py](check_setup.py): eight textual checks of the documented Setup facts.
+
+Обе утилиты проверены локально. Первая требует оригинальный ZIP, вторая работает с исходником Setup в репозитории. Это инструменты проверки, не солверы.
+
+The original archive contains five different scripts: check.py, conn.py, exploit.py, getflag.py, probe_rpc.py. They are not copied into this edition because the original tooling includes operational fund-transfer and instance automation. The original files have not been replaced by these utilities in the archive.

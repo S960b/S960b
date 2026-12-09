@@ -16,9 +16,11 @@ The supplied source was reviewed statically. The team recorded a solve, but the 
 
 - [solve.md](solve.md): technical findings, reasoning, verification limits and remediation.
 - [assets/](assets/): source inventory and selected original non-sensitive reference files.
-- [scripts/](scripts/): inventory of the original tooling; no transaction automation is published.
+- [scripts/](scripts/): two working offline review utilities and an inventory of the original tooling.
 - [evidence/](evidence/): review status and available evidence.
 
 The original archive remains separate. Live endpoints, credentials, operational exploit scripts and transaction instructions are not included in this public audit edition.
 
 Flag format: `bi0sctf{...}` (masked).
+
+Start with the [step-by-step analysis](solve.md). Run `python3 scripts/check_setup.py` from the write-up directory.

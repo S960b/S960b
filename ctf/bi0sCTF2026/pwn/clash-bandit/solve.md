@@ -1,66 +1,104 @@
-# Clash Bandit: security review
+# Clash Bandit: step-by-step CTF analysis
 
 [Русская версия](solve.ru.md) | [Challenge overview](README.md)
 
-## 0. Scope
+Public educational edition: this explains the source investigation and provides local checks. Working transaction automation and exploit transaction parameters are not included. This is not a complete reproducible exploit.
 
-Review the supplied Solidity contracts, understand the trust boundaries of the treasury, and distinguish source-confirmed facts from the reported competition result. The challenge was an isolated CTF instance; the public edition documents the security finding rather than providing a transaction exploit.
+## 0. The challenge and its goal
 
-## 1. Setup and the challenge condition
+The challenge models a modular Ethereum treasury. The original archive contains Setup, Treasury, ExecutionModule, ERC-7579 interfaces, a Foundry configuration, a deployment script and five Python tools.
 
-The bootstrap contract creates a Treasury and ExecutionModule, provides initial funding of 100 ether, records a permission configuration, and transfers ownership. The challenge checks whether the player's balance exceeds the initial funding threshold.
+Think of Treasury as an electronic safe, ExecutionModule as a cashier serving customers, and Setup as the organizer who creates both before the game. An externally owned account (EOA) is controlled by a key; a contract is a program with its own address and state. Ether is the unit of funds. The competition uses a test instance.
 
-The updated write-up correctly distinguishes recording a permission configuration from applying it. The constructor calls `setPermissionConfig`, which records the configuration hash. A separate application operation is responsible for updating the installed-module and whitelist state. The supplied Setup source does not establish that the latter operation actually occurred in a live instance. The challenge condition reads the player's balance, not the permission state.
+The goal is explicitly stated in Setup: isSolved returns true when the player's balance is strictly greater than 100 ether. Exactly 100 ether is insufficient.
 
-## 2. Trust boundaries in the treasury
+## 1. Start with the local files
 
-The architecture exposes both direct execution and module-based execution. The intended security boundary is that a caller must be authorized before the treasury can make a value-bearing external call on its behalf. The module path contains restrictions related to registered modules and return-data validation.
+No blockchain connection is needed to understand the architecture. First check the integrity of the supplied archive.
 
-Those restrictions are not a substitute for authorization across the treasury's entire externally reachable interface. An audit needs to enumerate the paths that affect the same protected assets and verify that each path enforces the same trust boundary.
+From the write-up directory, run Python 3:
 
-## 3. Module accounting
+```bash
+python3 scripts/inspect_archive.py /path/to/clash-bandit-writeup-v2.zip
+```
 
-The ExecutionModule maintains user deposit balances and checks withdrawal eligibility, including a whitelist and an EOA restriction. These are local controls on a particular route. An accounting balance, a whitelist and an EOA restriction are distinct controls; none of them automatically protects other entry points into the treasury.
+Replace the example path with your local copy of the original ZIP. The script reads the archive, verifies its CRC, prints sizes and SHA-256 hashes, and parses the syntax of Python members using ast.parse. It does not extract, import or execute the archived programs.
 
-The supplied withdrawal logic also updates its balance accounting after external interactions. This ordering deserves review under the checks-effects-interactions principle, even though no separate exploit of that ordering was established in this review.
+Observed result: 15 files; all five original Python scripts passed syntax parsing. This is not evidence of a successful transaction.
 
-## 4. Finding: missing authorization
+## 2. Read Setup.sol to understand the win condition
 
-**Severity: critical.** The direct Treasury execution function does not enforce an authorized-caller check. Its lock prevents certain nested calls, but it does not determine who may initiate a call. The module restrictions therefore do not cover the entire attack surface.
+Open [assets/src/Setup.sol](assets/src/Setup.sol), preserved from the supplied archive. The constructor creates Treasury and ExecutionModule, funds the treasury, records a permission configuration, and transfers ownership to the constructor caller.
 
-Impact: unauthorized use of treasury assets and violation of the intended ownership boundary. This finding is supported by static inspection of the supplied contracts.
+The condition at the end of the source is:
 
-## 5. Remediation and regression tests
+```solidity
+function isSolved() public view returns (bool) {
+    return player.balance > 100 ether;
+}
+```
 
-Enforce explicit caller authorization on every value-bearing execution entry point. Apply a consistent policy to direct calls and module-mediated calls. Review which roles may install modules or update permission configurations, and ensure the caller's authority is checked before performing external interactions. Do not treat a reentrancy lock, an EOA restriction or a return selector as a replacement for authorization.
+The view modifier means the function reads rather than modifies state. It does not set the solved variable or inspect the module's deposit ledger. It checks the player's actual account balance.
 
-Recommended local regression tests:
+Verify the documented Setup facts without a Solidity compiler:
 
-- An unauthorized caller cannot invoke a protected execution entry point.
-- An authorized caller can perform an explicitly permitted operation.
-- Invalid module configuration and unauthorized configuration changes are rejected.
-- Permission recording and application are tested separately.
-- A reverted operation does not leave authorization or accounting state inconsistent.
-- Treasury asset balances remain unchanged following rejected operations.
+```bash
+python3 scripts/check_setup.py
+```
 
-These are proposed defensive tests, not tests executed during this review.
+Observed result: 8/8 source checks passed. These are textual source checks, not EVM execution.
 
-## 6. Verification and limits
+## 3. Understand the permissions
 
-The archive passed ZIP CRC verification. All five Python files passed Python syntax parsing. The supplied Setup source supports the corrected description of permission configuration recording. The missing authorization finding was confirmed by source review.
+Setup calls setPermissionConfig, which records a configuration hash in Treasury. Updating installedModules and whitelisted belongs to the separate applyPermissionConfig operation.
 
-The competition report describes a successful solve. No original transaction hash, receipt or final balance log was supplied. The previous report reconstructs the expected outcome from the tooling; it is not a recorded transaction result. No RPC endpoint was contacted and no live transaction was repeated during this review.
+Recording an employee access list and loading it into an access-control system are different actions. Setup's constructor does not call applyPermissionConfig. The original notes attribute application to the platform wrapper, but no deployment log survives to establish this. The permission state is not read by isSolved.
 
-Two additional build limitations were identified: the masked deployment script uses placeholders that are not valid Solidity literals, and the supplied Foundry configuration pins Solidity 0.8.16 while the deployment script requires at least 0.8.20. The complete project was not compiled. The public edition is not a runnable copy of the handout.
+## 4. Read ExecutionModule: the intended cashier
 
-## 7. Other approaches and lessons
+Deposits credit the user's balances entry and forward funds to Treasury. The balances mapping is an internal ledger, not the actual Ethereum account balance.
 
-The intended module path was relevant to understanding the architecture, but source inspection demonstrated that a separate authorization boundary also required attention. The main lesson is to audit all entry points that can affect the same assets rather than assuming a sophisticated module or whitelist design protects the whole system.
+The intended withdrawal route checks EOA status, the user whitelist and the recorded deposit balance. The module interacts with Treasury, receives the funds and pays the user, updating the ledger after external interactions.
 
-## 8. Summary
+Distinguish the actual treasury balance, the customer's ledger entry and the customer's authority. These are three separate things. The ordering of accounting updates deserves review, but no independent exploit of that issue was established in the supplied report.
 
-The vulnerability class is broken access control in a treasury execution interface. The competition material illustrates why a guard against reentrancy and module-specific permission checks must be paired with explicit caller authorization throughout the contract.
+## 5. Compare the authorization boundaries
 
-## 9. Evidence
+The original Treasury exposes multiple external methods. During source review, distinguish configuration changes from execution and identify the controls governing each path.
 
-See [evidence/README.md](evidence/README.md) and the [source inventory](assets/README.md). Original operational scripts and transaction instructions remain outside this public edition.
+| Mechanism | What it checks |
+| --- | --- |
+| owner | Administrative authority |
+| installedModules | Registered execution modules |
+| whitelisted | Whether a user is allowed for a module |
+| _locked | Whether protected execution is already in progress |
+
+A reentrancy lock asks whether execution is already underway. Authorization asks whether a caller has permission to initiate an operation. Neither is a replacement for the other.
+
+Comparing the direct and module-mediated paths revealed a missing caller-authorization requirement in the direct execution path. This broken-access-control finding is the central result of the investigation. The restrictions on the cashier do not protect every operation of the safe.
+
+Within the CTF, this defect explains how the goal could be reached outside the intended deposit process. Transaction construction and submission details are omitted from this public edition.
+
+## 6. Understand the original verification
+
+The original report identifies three observations: the treasury balance, the player's balance and the boolean isSolved result. The sound verification sequence is to establish the initial state, compare the state following the operation and check the official challenge condition.
+
+The five original tools are inventoried in [scripts/README.md](scripts/README.md). They passed syntax parsing but were not run against a network service during this review. No original transaction hash, receipt or exact final balance log survives. Expected values are not a recorded transaction result. The full flag is masked as bi0sctf{...}.
+
+## 7. What can be reproduced now
+
+Two working offline utilities are included. inspect_archive.py checks an original ZIP and its Python syntax; check_setup.py verifies the documented Setup facts from the preserved source. Both require only the Python 3 standard library. No RPC, wallet, private key or external dependency is needed.
+
+Both utilities were run for this revision. See [evidence/offline_review.txt](evidence/offline_review.txt). The archive check requires your own copy of the original archive; the Setup check works with the public repository alone.
+
+Neither utility is a challenge solver or proof of a live transaction. A full build would also require resolving the Foundry/Solidity version mismatch and invalid masked literals in Deploy.s.sol.
+
+## 8. Remediation
+
+Enforce caller authorization on every external execution path before external interactions. Apply consistent policies to direct and module-mediated operations. Test unauthorized rejection, authorized operations, configuration changes and unchanged asset balances on rejection. These are recommended defensive tests, not executed Solidity tests.
+
+## 9. Conclusion
+
+The investigation starts with the exact win condition, continues through the architecture and ends with a broken-access-control finding. A whitelist and a reentrancy guard do not secure a treasury if another execution route lacks caller authorization.
+
+The team solve list records the challenge as solved. Source findings and local checks are independently supported, but no live run was repeated. This public edition is limited to the analysis and reproducible offline checks.

@@ -1,16 +1,14 @@
 # Source inventory / Исходные материалы
 
-The revised archive contains six source files. This public review includes the original toolchain configuration and interface declarations. The bootstrap contract, treasury, execution module and deployment script are retained in the original archive, not copied into the public edition.
-
-В исправленном архиве шесть исходных файлов. Здесь сохранены исходная конфигурация инструментов и объявления интерфейсов. Контракты инициализации, хранилища, модуля исполнения и скрипт деплоя остались в оригинальном архиве.
-
-| Original path | Public edition |
+| Original file | Public edition |
 | --- | --- |
 | foundry.toml | Included |
 | script/Deploy.s.sol | Not included; masked literals are invalid Solidity |
-| src/Setup.sol | Original archive |
+| src/Setup.sol | Included as source reference |
 | src/ExecutionModule.sol | Original archive |
 | src/Treasury.sol | Original archive |
 | src/interfaces/IERC7579.sol | Included |
 
-The revised archive does not contain the original handout ZIP. The configuration is preserved as supplied, not asserted to build the complete project.
+The public edition is a source review, not a buildable handout. The complete original archive is retained separately. The revised archive does not contain the original handout ZIP.
+
+Публичная папка содержит справочные исходники, а не полный собираемый проект. Оригинальный архив не изменён.
