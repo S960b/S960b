@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ReportForge{% endblock %}</title>
+  <style>
+    :root { --bg:#0f1419; --card:#1a2029; --line:#2a333f; --fg:#e6edf3; --mut:#8b98a5; --acc:#4a9eff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+    header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 22px;
+             display:flex; justify-content:space-between; align-items:center; }
+    header .brand { font-weight:700; letter-spacing:.3px; }
+    header a { color:var(--mut); text-decoration:none; margin-left:16px; font-size:14px; }
+    header a:hover { color:var(--fg); }
+    main { max-width:820px; margin:0 auto; padding:28px 22px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; margin-bottom:16px; }
+    h1 { font-size:22px; margin:.2em 0 .6em; } h2 { font-size:16px; color:var(--mut); margin:24px 0 10px; }
+    label { display:block; font-size:13px; color:var(--mut); margin:12px 0 4px; }
+    input, textarea { width:100%; padding:9px 11px; background:#0d1117; border:1px solid var(--line);
+                      border-radius:7px; color:var(--fg); font-size:14px; font-family:inherit; }
+    textarea { min-height:160px; resize:vertical; }
+    .btn { display:inline-block; margin-top:16px; padding:9px 18px; background:var(--acc); color:#fff;
+           border:none; border-radius:7px; font-size:14px; cursor:pointer; text-decoration:none; }
+    .btn.sm { margin-top:0; padding:6px 12px; font-size:13px; }
+    .flash { background:#243244; border:1px solid #30465f; color:#cfe4ff; padding:10px 14px;
+             border-radius:7px; margin-bottom:14px; font-size:14px; }
+    .muted { color:var(--mut); font-size:13px; }
+    .rlist a { display:block; color:var(--fg); text-decoration:none; padding:12px 0; border-bottom:1px solid var(--line); }
+    .rlist a:hover { color:var(--acc); }
+    .tag { display:inline-block; background:#0d1117; border:1px solid var(--line); color:var(--mut);
+           border-radius:20px; padding:2px 10px; font-size:12px; margin-right:6px; text-decoration:none; }
+    .tag:hover { color:var(--acc); border-color:var(--acc); }
+    .row { display:flex; gap:10px; align-items:flex-end; }
+    .row input { margin:0; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand">ReportForge</span>
+    <nav>
+      {% if user %}
+        <a href="{{ url_for('dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('new_report') }}">New report</a>
+        <a href="{{ url_for('import_report') }}">Import</a>
+        <a href="{{ url_for('profile') }}">Profile</a>
+        <a href="{{ url_for('logout') }}">Logout ({{ user['username'] }})</a>
+      {% else %}
+        <a href="{{ url_for('login') }}">Login</a>
+        <a href="{{ url_for('register') }}">Register</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main>
+    {% with msgs = get_flashed_messages() %}
+      {% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

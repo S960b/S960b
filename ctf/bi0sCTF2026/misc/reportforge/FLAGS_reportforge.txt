@@ -1,0 +1,9 @@
+ReportForge (bi0sCTF 2026, challenge/24) — оба флага приняты платформой:
+
+Flag 1 (analyst, /home/analyst/user.txt):
+bi0sctf{1053a748f29154f4cbcd8a00ffe47a54}
+
+Flag 2 (root, /root/flag*):
+bi0sctf{b749cecbb23077ada41fd043e8a2a1e4}
+
+Задача закрыта полностью: 200/200.

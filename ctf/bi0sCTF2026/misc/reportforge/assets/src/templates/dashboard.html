@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — ReportForge{% endblock %}
+{% block content %}
+<h1>Your reports{% if tag %} <span class="muted">· tag: {{ tag }}</span>{% endif %}</h1>
+{% if tag %}<p><a class="tag" href="{{ url_for('dashboard') }}">× clear filter</a></p>{% endif %}
+<div class="card">
+  {% if reports %}
+    <div class="rlist">
+      {% for r in reports %}
+        <a href="{{ url_for('view_report', rid=r['id']) }}">
+          {{ r['title'] }} <span class="muted">· {{ r['created'] }}</span>
+          {% if r['tags'] %}<br>
+            {% for t in r['tags'].split(',') if t.strip() %}
+              <span class="tag">{{ t.strip() }}</span>
+            {% endfor %}
+          {% endif %}
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">No reports{% if tag %} with this tag{% endif %}. <a href="{{ url_for('new_report') }}" style="color:var(--acc);">Create one</a>.</p>
+  {% endif %}
+</div>
+{% if shared %}
+  <h2>Shared with you</h2>
+  <div class="card">
+    <div class="rlist">
+      {% for r in shared %}
+        <a href="{{ url_for('view_report', rid=r['id']) }}">{{ r['title'] }} <span class="muted">· {{ r['created'] }}</span></a>
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

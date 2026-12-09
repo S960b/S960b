@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}New report — ReportForge{% endblock %}
+{% block content %}
+<h1>New report</h1>
+<div class="card">
+  <form method="post">
+    <label>Title</label>
+    <input name="title" autofocus>
+    <label>Body</label>
+    <textarea name="body"></textarea>
+    <label>Tags <span class="muted">(comma-separated)</span></label>
+    <input name="tags" placeholder="infra, weekly, draft">
+    <button class="btn" type="submit">Save report</button>
+  </form>
+</div>
+{% endblock %}

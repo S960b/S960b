@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Profile — ReportForge{% endblock %}
+{% block content %}
+<h1>Profile</h1>
+<div class="card">
+  <p><strong>{{ user['username'] }}</strong></p>
+  <p class="muted">{{ report_count }} report(s)</p>
+</div>
+<h2>Change password</h2>
+<div class="card">
+  <form method="post">
+    <label>Current password</label>
+    <input name="current" type="password">
+    <label>New password</label>
+    <input name="new" type="password">
+    <button class="btn" type="submit">Update password</button>
+  </form>
+</div>
+{% endblock %}

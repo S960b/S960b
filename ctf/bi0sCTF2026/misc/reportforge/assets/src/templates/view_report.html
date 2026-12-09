@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ report['title'] }} — ReportForge{% endblock %}
+{% block content %}
+<h1>{{ report['title'] }}</h1>
+<p class="muted">Created {{ report['created'] }}</p>
+{% if report['tags'] %}
+  <p>{% for t in report['tags'].split(',') if t.strip() %}<a class="tag" href="{{ url_for('dashboard', tag=t.strip()) }}">{{ t.strip() }}</a>{% endfor %}</p>
+{% endif %}
+<div class="card" style="white-space:pre-wrap;">{{ report['body'] }}</div>
+<div class="card">
+  <a class="btn sm" href="{{ url_for('export_report', rid=report['id']) }}">Export backup (.rfbak)</a>
+  <span class="muted" style="margin-left:10px;">download a portable, signed copy of this report</span>
+</div>
+{% if is_owner %}
+  <h2>Share this report</h2>
+  <div class="card">
+    <form method="post" action="{{ url_for('share_report', rid=report['id']) }}" class="row">
+      <div style="flex:1;">
+        <label>Share with (username)</label>
+        <input name="username" placeholder="colleague">
+      </div>
+      <button class="btn sm" type="submit">Share</button>
+    </form>
+  </div>
+{% endif %}
+{% endblock %}

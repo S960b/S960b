@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Register — ReportForge{% endblock %}
+{% block content %}
+<div class="card" style="max-width:380px;margin:40px auto;">
+  <h1>Create account</h1>
+  <form method="post">
+    <label>Username</label>
+    <input name="username" autofocus>
+    <label>Password</label>
+    <input name="password" type="password">
+    <button class="btn" type="submit">Register</button>
+  </form>
+  <p class="muted" style="margin-top:14px;">Already have an account? <a href="{{ url_for('login') }}" style="color:var(--acc);">Log in</a></p>
+</div>
+{% endblock %}

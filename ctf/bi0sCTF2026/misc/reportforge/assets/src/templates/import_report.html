@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Import report — ReportForge{% endblock %}
+{% block content %}
+<h1>Import report</h1>
+<div class="card">
+  <p class="muted">Restore a report from a <code>.rfbak</code> backup file. Only backups
+  produced by ReportForge (valid signature) are accepted.</p>
+  <form method="post" enctype="multipart/form-data">
+    <label>Backup file</label>
+    <input type="file" name="backup">
+    <button class="btn" type="submit">Import</button>
+  </form>
+</div>
+{% endblock %}
