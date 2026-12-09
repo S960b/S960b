@@ -29,7 +29,7 @@ Writeups were prepared after the competition ended.
 | --- | ---: | --- |
 | [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | [Write-up](forensics/flit/) |
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Write-up](reverse/dream-away/) |
-| [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | — |
+| [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | [Security review](pwn/clash-bandit/) |
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | — |
 | [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | — |
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | — |
@@ -42,4 +42,4 @@ Writeups were prepared after the competition ended.
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 3 of 14.
+Published: 4 of 14 (including the public Clash Bandit security review).
