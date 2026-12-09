@@ -15,8 +15,8 @@ Structure: `<category>/<challenge>/` with `README.md` (task context), `solve.md`
 
 Rules for this folder:
 
-- English and Russian versions are published as `README.md`, `README.ru.md`, `solve.md`, and `solve.ru.md`.
-- Full flags are not published; instance hosts are masked as `<host>`.
+- Available language versions are published as supplied in the source archive; missing translations are not substituted for original files.
+- Original challenge archives are published verbatim; some may contain full flags or instance addresses.
 - Heavy artifacts are not copied; a path reference and generating command are provided instead.
 
 Writeups were prepared after the competition ended.
@@ -31,7 +31,7 @@ Writeups were prepared after the competition ended.
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Write-up](reverse/dream-away/) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | [Write-up](pwn/clash-bandit/) |
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | [Write-up](crypto/through-the-gates/) |
-| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | — |
+| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | [Write-up (RU)](crypto/weeping-trees/) |
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | — |
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | — |
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 100 | — |
@@ -42,4 +42,4 @@ Writeups were prepared after the competition ended.
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 5 of 14.
+Published: 6 of 14.

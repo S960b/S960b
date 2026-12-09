@@ -15,8 +15,8 @@
 
 Правила для этой папки:
 
-- Английская и русская версии публикуются в репозитории: `README.md`, `README.ru.md`, `solve.md`, `solve.ru.md`.
-- Полные флаги не публикуются; хосты инстансов маскируются как `<host>`.
+- Языковые версии публикуются в том виде и составе, в каком они представлены в исходном архиве; отсутствующие переводы не подменяют оригинал.
+- Исходные файлы авторских архивов публикуются без изменений; некоторые содержат полные флаги или адреса инстансов.
 - Тяжёлые артефакты не копируются; вместо них указываются путь и команда генерации.
 
 Райтапы подготовлены после окончания соревнования.
@@ -31,7 +31,7 @@
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Райтап](reverse/dream-away/README.ru.md) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | [Райтап](pwn/clash-bandit/README.ru.md) |
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | [Райтап](crypto/through-the-gates/README.ru.md) |
-| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | — |
+| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | [Райтап](crypto/weeping-trees/README.ru.md) |
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | — |
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | — |
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 100 | — |
@@ -42,4 +42,4 @@
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 5 из 14.
+Опубликовано: 6 из 14.
