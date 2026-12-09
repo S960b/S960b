@@ -40,6 +40,6 @@ Writeups were prepared after the competition ended.
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Write-up](reverse/blinds/) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Write-up (RU)](android/chronos/) |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
-| [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
+| [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | [Write-up (RU)](crypto/frostyy/) |
 
-Published: 11 of 14.
+Published: 12 of 14.
