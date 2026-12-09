@@ -38,8 +38,8 @@
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | [Райтап](hardware/last-voyage/README.ru.md) |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Райтап](reverse/blinds/README.ru.md) |
-| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
+| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Райтап](android/chronos/README.ru.md) |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 10 из 14.
+Опубликовано: 11 из 14.

@@ -38,8 +38,8 @@ Writeups were prepared after the competition ended.
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | [Write-up](hardware/last-voyage/) |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Write-up](reverse/blinds/) |
-| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | — |
+| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Write-up (RU)](android/chronos/) |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 10 of 14.
+Published: 11 of 14.

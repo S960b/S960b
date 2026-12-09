@@ -1,0 +1,7 @@
+Chronos (bi0sCTF 2026, challenge/36) — флаг принят платформой:
+
+bi0s{CL0V3R_t1m3_st0ps_4_n0_0n3}
+
+Получен расшифровкой цепочки APK (Chaquopy + нативная VM).
+Воспроизводится локально: python scripts/vmfix2.py
+mem40 = b'bi0s{CL0V3R_t1m3_st0ps_4_n0_0n3}'
