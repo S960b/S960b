@@ -13,9 +13,9 @@ Structure: `<category>/<challenge>/` with `README.md` (task context), `solve.md`
 
 Rules for this folder:
 
-- Available language versions are published as supplied in the source archive; missing translations are not substituted for original files.
+- English `README.md` and `solve.md` are the primary documentation for every published challenge. Original Russian `README.ru.md` and `solve.ru.md` are retained alongside them.
 - Original challenge archives are published verbatim; some may contain full flags or instance addresses.
-- Heavy artifacts are not copied; a path reference and generating command are provided instead.
+- Original challenge files, scripts, and evidence are retained where available; exceptionally large artifacts may be referenced rather than committed.
 
 Writeups were prepared after the competition ended.
 
