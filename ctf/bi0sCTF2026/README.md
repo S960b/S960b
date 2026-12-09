@@ -30,7 +30,7 @@ Writeups were prepared after the competition ended.
 | [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | [Write-up](forensics/flit/) |
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Write-up](reverse/dream-away/) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | [Write-up](pwn/clash-bandit/) |
-| [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | — |
+| [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | [Write-up](crypto/through-the-gates/) |
 | [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | — |
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | — |
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | — |
@@ -42,4 +42,4 @@ Writeups were prepared after the competition ended.
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Published: 4 of 14.
+Published: 5 of 14.

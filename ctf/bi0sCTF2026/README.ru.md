@@ -30,7 +30,7 @@
 | [Fl!t](https://ctf.bi0s.in/challenge/33) | 100 | [Райтап](forensics/flit/README.ru.md) |
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Райтап](reverse/dream-away/README.ru.md) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | [Райтап](pwn/clash-bandit/README.ru.md) |
-| [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | — |
+| [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | [Райтап](crypto/through-the-gates/README.ru.md) |
 | [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | — |
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | — |
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | — |
@@ -42,4 +42,4 @@
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 4 из 14.
+Опубликовано: 5 из 14.
