@@ -39,7 +39,7 @@ Writeups were prepared after the competition ended.
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Write-up](reverse/blinds/) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Write-up (RU)](android/chronos/) |
-| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
+| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | [Write-up (RU)](pwn/micro-notes/) |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | [Write-up (RU)](crypto/frostyy/) |
 
-Published: 12 of 14.
+Published: 13 of 14..

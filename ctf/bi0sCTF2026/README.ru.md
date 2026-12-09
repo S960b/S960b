@@ -39,7 +39,7 @@
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Райтап](reverse/blinds/README.ru.md) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Райтап](android/chronos/README.ru.md) |
-| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
+| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | [Райтап](pwn/micro-notes/README.ru.md) |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | [Райтап](crypto/frostyy/README.ru.md) |
 
-Опубликовано: 12 из 14.
+Опубликовано: 13 из 14..
