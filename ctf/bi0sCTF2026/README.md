@@ -1,7 +1,5 @@
 # bi0sCTF 2026
 
-[Русская версия](README.ru.md)
-
 - **Dates:** December 5, 2026, 07:00 EET - December 6, 2026, 19:00 EET (36 hours)
 - **Format:** Jeopardy / task-based, online
 - **Organizer:** [bi0s](https://ctftime.org/team/662)
@@ -31,14 +29,13 @@ Writeups were prepared after the competition ended.
 | [dream away](https://ctf.bi0s.in/challenge/32) | 100 | [Write-up](reverse/dream-away/) |
 | [Clash Bandit](https://ctf.bi0s.in/challenge/27) | 100 | [Write-up](pwn/clash-bandit/) |
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | [Write-up](crypto/through-the-gates/) |
-| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | [Write-up (RU)](crypto/weeping-trees/) |
-| [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | [Write-up (RU)](misc/the-waiting-game/) |
-| [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | [Write-up (RU)](crypto/board-of-directors/) |
-| [ReportForge](https://ctf.bi0s.in/challenge/24) | 200 | [Write-up (RU)](misc/reportforge/) |
+| [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | [Write-up](crypto/weeping-trees/) |
+| [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | [Write-up](misc/the-waiting-game/) |
+| [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | [Write-up](crypto/board-of-directors/) |
+| [ReportForge](https://ctf.bi0s.in/challenge/24) | 200 | [Write-up](misc/reportforge/) |
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | [Write-up](hardware/last-voyage/) |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Write-up](reverse/blinds/) |
-| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Write-up (RU)](android/chronos/) |
-| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | [Write-up (RU)](pwn/micro-notes/) |
-| [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | [Write-up (RU)](crypto/frostyy/) |
+| [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Write-up](android/chronos/) |
+| [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | [Write-up](pwn/micro-notes/) |
+| [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | [Write-up](crypto/frostyy/) |
 
-Published: 13 of 13..
