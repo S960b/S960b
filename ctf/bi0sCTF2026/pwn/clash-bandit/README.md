@@ -1,26 +1,25 @@
-# Clash Bandit (pwn / smart contracts)
+# Clash Bandit (pwn / smart contract)
 
-[Русская версия](README.ru.md) | [Challenge](https://ctf.bi0s.in/challenge/27)
+The service is a smart-contract exploit. You are given the Solidity sources of a
+DeFi-style setup (a module treasury) and a private Ethereum JSON-RPC endpoint for a
+fresh instance. Your goal is to make `player.balance > 100 ether`.
 
-**bi0sCTF 2026 | 100 points | Smart contract security**
+What is given:
 
-The challenge supplied a Solidity treasury, an execution module, a bootstrap contract and a private Ethereum test instance. The objective was defined by the player's balance exceeding 100 ether on the challenge instance.
+- `assets/foundry.toml` - Solidity toolchain config shipped with the task
+- `assets/script/Deploy.s.sol` - deployment script (contains an example player key)
+- `assets/src/Setup.sol` - bootstrap contract: creates the Treasury, funds it with
+  100 ether, sets up permissions, owns the instance
+- `assets/src/Treasury.sol` - an ERC-7579 style module treasury (execute / executor
+  modules / requests)
+- `assets/src/ExecutionModule.sol` - a module that handles deposits and withdrawals
+- `assets/src/interfaces/IERC7579.sol` - interfaces
+- a fresh RPC instance; the platform prints an EOA address and its private key that
+  acts as `player`
 
-## Audit finding
+Flag format: `bi0sctf{...}` (masked in this repository). Instance hosts are masked
+as `<host>`, ports as `<port>`.
 
-The treasury's direct execution entry point lacks caller authorization. The reentrancy guard does not enforce permissions, and the restrictions on the module-based path do not protect the direct path. This is a critical broken-access-control finding.
+Goal: make `player.balance > 100 ether`, i.e. drain the treasury into the player.
 
-The supplied source was reviewed statically. The team recorded a solve, but the original transaction receipt and balance logs were not retained. No live transaction was repeated during this review.
-
-## Repository contents
-
-- [solve.md](solve.md): technical findings, reasoning, verification limits and remediation.
-- [assets/](assets/): source inventory and selected original non-sensitive reference files.
-- [scripts/](scripts/): two working offline review utilities and an inventory of the original tooling.
-- [evidence/](evidence/): review status and available evidence.
-
-The original archive remains separate. Live endpoints, credentials, operational exploit scripts and transaction instructions are not included in this public audit edition.
-
-Flag format: `bi0sctf{...}` (masked).
-
-Start with the [step-by-step analysis](solve.md). Run `python3 scripts/check_setup.py` from the write-up directory.
+The full solving path is in `solve.md`.

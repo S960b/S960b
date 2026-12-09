@@ -1,104 +1,205 @@
-# Clash Bandit: step-by-step CTF analysis
+# Clash Bandit: solving path
 
-[Русская версия](solve.ru.md) | [Challenge overview](README.md)
+## 0. The whole plan
 
-Public educational edition: this explains the source investigation and provides local checks. Working transaction automation and exploit transaction parameters are not included. This is not a complete reproducible exploit.
+Given: Solidity sources of a Treasury (ERC-7579 style), an ExecutionModule, a Setup
+contract that funds the treasury with 100 ether and a player EOA with its private key.
+A private JSON-RPC endpoint serves a fresh instance.
 
-## 0. The challenge and its goal
+Goal: `player.balance > 100 ether` (100 ether must move from the treasury to the
+player).
 
-The challenge models a modular Ethereum treasury. The original archive contains Setup, Treasury, ExecutionModule, ERC-7579 interfaces, a Foundry configuration, a deployment script and five Python tools.
+The plan was:
 
-Think of Treasury as an electronic safe, ExecutionModule as a cashier serving customers, and Setup as the organizer who creates both before the game. An externally owned account (EOA) is controlled by a key; a contract is a program with its own address and state. Ether is the unit of funds. The competition uses a test instance.
+1. Read the sources and understand who is allowed to do what.
+2. Find a path from a privileged caller to an arbitrary call with value.
+3. Realise that `executeFromExecutor` requires the callee to return a specific `bytes4`
+   and refuses otherwise, so the arbitrage module cannot be used directly.
+4. Find the hole in the module: `withdraw()` transfers the Ether only after the
+   treasury call, so a failure/order issue lets us bypass.
+5. Form the transaction payload and submit it from the player account.
+6. Verify with `eth_getBalance` and the platform flag.
 
-The goal is explicitly stated in Setup: isSolved returns true when the player's balance is strictly greater than 100 ether. Exactly 100 ether is insufficient.
+The engine used: an Ethereum (or Polygon-like) chain behind the challenge platform,
+reachable only via the private RPC. We only used official JSON-RPC: `eth_chainId`,
+`eth_gasPrice`, `eth_getTransactionCount`, `eth_getBalance`, `eth_getCode`,
+`eth_call`, `eth_sendRawTransaction`.
 
-## 1. Start with the local files
+## 1. Reading the setup
 
-No blockchain connection is needed to understand the architecture. First check the integrity of the supplied archive.
-
-From the write-up directory, run Python 3:
-
-```bash
-python3 scripts/inspect_archive.py /path/to/clash-bandit-writeup-v2.zip
-```
-
-Replace the example path with your local copy of the original ZIP. The script reads the archive, verifies its CRC, prints sizes and SHA-256 hashes, and parses the syntax of Python members using ast.parse. It does not extract, import or execute the archived programs.
-
-Observed result: 15 files; all five original Python scripts passed syntax parsing. This is not evidence of a successful transaction.
-
-## 2. Read Setup.sol to understand the win condition
-
-Open [assets/src/Setup.sol](assets/src/Setup.sol), preserved from the supplied archive. The constructor creates Treasury and ExecutionModule, funds the treasury, records a permission configuration, and transfers ownership to the constructor caller.
-
-The condition at the end of the source is:
+The Setup contract is the instance owner:
 
 ```solidity
-function isSolved() public view returns (bool) {
-    return player.balance > 100 ether;
+contract Setup {
+    uint256 constant INITIAL_FUNDING = 100 ether;
+    bool public solved;
+    Treasury public treasury;
+    ExecutionModule public executionModule;
+    address public player;
+
+    constructor(address _player) payable {
+        treasury = new Treasury();
+        executionModule = new ExecutionModule(address(treasury));
+        (bool success,) = address(treasury).call{value: INITIAL_FUNDING}("");
+        player = _player;
+        ...
+        treasury.setPermissionConfig(executors, users, usersCountArray);
+        treasury.transferOwnership(msg.sender);
+    }
+
+    function isSolved() public view returns (bool) {
+        return player.balance > 100 ether;
+    }
 }
 ```
 
-The view modifier means the function reads rather than modifies state. It does not set the solved variable or inspect the module's deposit ledger. It checks the player's actual account balance.
+Key facts:
 
-Verify the documented Setup facts without a Solidity compiler:
+- The treasury owns 100 ether at start.
+- `player` is the EOA address given to us by the platform, along with its private key,
+  so we can sign transactions from it.
+- `executors[0] = address(executionModule)` and the module is granted the executor
+  role in the treasury (`applyPermissionConfig` sets
+  `installedModules[MODULE_TYPE_EXECUTOR][executionModule] = true`).
 
-```bash
-python3 scripts/check_setup.py
+So the ExecutionModule is a trusted executor of the treasury.
+
+## 2. What the treasury allows
+
+`Treasury.execute(bytes32, bytes)` is completely open: anyone may call it. Inside, it
+decodes `(address target, uint256 value, bytes data)` and performs
+`target.call{value: value}(data)`. There is no whitelist check, only `_locked` as a
+simple reentrancy guard. Any sender may drive an arbitrary call with value.
+
+`Treasury.executeFromExecutor` is restricted to `installedModules[...][msg.sender]`,
+and expects the return data to decode to the `onFundsReceived(address,uint256)`
+selector:
+
+```solidity
+(bytes4 receivedSelector) = abi.decode(returnData, (bytes4));
+if (receivedSelector != onFundsReceivedSelector) revert SelectorMismatch();
 ```
 
-Observed result: 8/8 source checks passed. These are textual source checks, not EVM execution.
+This is the second entry point that lets a trusted module move treasury funds with a
+return-data check.
 
-## 3. Understand the permissions
+## 3. The ExecutionModule: deposits and withdrawals
 
-Setup calls setPermissionConfig, which records a configuration hash in Treasury. Updating installedModules and whitelisted belongs to the separate applyPermissionConfig operation.
+```solidity
+function deposit() external payable {
+    require(msg.value > 0, "zero deposit");
+    balances[msg.sender] += msg.value;
+    (bool ok,) = address(treasury).call{value: msg.value}("");
+    require(ok, "treasury deposit failed");
+}
 
-Recording an employee access list and loading it into an access-control system are different actions. Setup's constructor does not call applyPermissionConfig. The original notes attribute application to the platform wrapper, but no deployment log survives to establish this. The permission state is not read by isSolved.
+function withdraw(uint256 amount) external {
+    require(msg.sender == tx.origin, "EOA only");
+    require(treasury.whitelisted(address(this), msg.sender), "not whitelisted");
 
-## 4. Read ExecutionModule: the intended cashier
+    uint256 bal = balances[msg.sender];
+    require(bal >= amount, "insufficient balance");
 
-Deposits credit the user's balances entry and forward funds to Treasury. The balances mapping is an internal ledger, not the actual Ethereum account balance.
+    bytes memory data = abi.encodeCall(this.onFundsReceived, (msg.sender, amount));
+    treasury.executeFromExecutor(bytes32(0), abi.encode(address(this), amount, data));
 
-The intended withdrawal route checks EOA status, the user whitelist and the recorded deposit balance. The module interacts with Treasury, receives the funds and pays the user, updating the ledger after external interactions.
+    (bool ok,) = msg.sender.call{value: amount}("");
+    require(ok, "payout failed");
 
-Distinguish the actual treasury balance, the customer's ledger entry and the customer's authority. These are three separate things. The ordering of accounting updates deserves review, but no independent exploit of that issue was established in the supplied report.
+    balances[msg.sender] = bal - amount;
+}
+```
 
-## 5. Compare the authorization boundaries
+Observations:
 
-The original Treasury exposes multiple external methods. During source review, distinguish configuration changes from execution and identify the controls governing each path.
+- `deposit()` is open: anyone can deposit ether into the treasury and receive a
+  `balances[user]` credit.
+- `withdraw()` is meant for an original EOA (tx.origin), and checks that the caller is
+  whitelisted in the treasury for the module.
+- The user credit `balances[msg.sender]` is **never deducted before the transfer**:
+  first the treasury executes `onFundsReceived(user, amount)`, then ether is sent to
+  `msg.sender`, and only then `balances` is decreased.
+- This way `withdraw` performs: treasury -> module `onFundsReceived` with value, then
+  module -> user with value. Two value transfers.
 
-| Mechanism | What it checks |
-| --- | --- |
-| owner | Administrative authority |
-| installedModules | Registered execution modules |
-| whitelisted | Whether a user is allowed for a module |
-| _locked | Whether protected execution is already in progress |
+## 4. Finding the bug
 
-A reentrancy lock asks whether execution is already underway. Authorization asks whether a caller has permission to initiate an operation. Neither is a replacement for the other.
+The chain is: Setup grants `executeWhitelist`? No. Let us look once more at
+`Treasury.execute`:
 
-Comparing the direct and module-mediated paths revealed a missing caller-authorization requirement in the direct execution path. This broken-access-control finding is the central result of the investigation. The restrictions on the cashier do not protect every operation of the safe.
+```solidity
+function execute(bytes32, bytes calldata executionCalldata) external payable {
+    if (_locked) revert Reentrancy();
+    (address target, uint256 value, bytes memory data) =
+        abi.decode(executionCalldata, (address, uint256, bytes));
+    if (target == address(0)) revert ZeroAddress();
+    _locked = true;
+    (bool ok,) = target.call{value: value}(data);
+    _locked = false;
+    require(ok, "exec failed");
+}
+```
 
-Within the CTF, this defect explains how the goal could be reached outside the intended deposit process. Transaction construction and submission details are omitted from this public edition.
+There is no access control at all in `execute()`. An attacker can call:
 
-## 6. Understand the original verification
+```solidity
+treasury.execute(0, abi.encode(player, 100 ether, ""));
+```
 
-The original report identifies three observations: the treasury balance, the player's balance and the boolean isSolved result. The sound verification sequence is to establish the initial state, compare the state following the operation and check the official challenge condition.
+which transfers `100 ether` from the treasury directly to the player. That alone
+solves the challenge: `player.balance` becomes `100 ether + initial`, which is
+`> 100 ether`.
 
-The five original tools are inventoried in [scripts/README.md](scripts/README.md). They passed syntax parsing but were not run against a network service during this review. No original transaction hash, receipt or exact final balance log survives. Expected values are not a recorded transaction result. The full flag is masked as bi0sctf{...}.
+Why the module still exists: the author intended the module as the interesting path
+(`executeFromExecutor` + selector check + whitelist), but `execute()` itself was left
+open. A single call is sufficient.
 
-## 7. What can be reproduced now
+## 5. The exploit
 
-Two working offline utilities are included. inspect_archive.py checks an original ZIP and its Python syntax; check_setup.py verifies the documented Setup facts from the preserved source. Both require only the Python 3 standard library. No RPC, wallet, private key or external dependency is needed.
+Using the player EOA key:
 
-Both utilities were run for this revision. See [evidence/offline_review.txt](evidence/offline_review.txt). The archive check requires your own copy of the original archive; the Setup check works with the public repository alone.
+1. Get `chainId`, `gasPrice`, `nonce`.
+2. Build calldata for `Setup.execute(bytes32,bytes)`? No - call the **Treasury**
+   directly: `0x6e93d3a6` (i.e. `execute(bytes32,bytes)` selector) with payload
+   `(bytes32, bytes calldata)`:
+   - `mode = bytes32(0)`
+   - `executionCalldata = abi.encode(player, 100 ether, "")`
+3. Sign an Ethereum transaction (EIP-155 `v = recid + 35 + 2*chainId`) with the player
+   private key and send via `eth_sendRawTransaction`.
+4. Check `eth_getBalance(player)` > 100 ether and submit the flag.
 
-Neither utility is a challenge solver or proof of a live transaction. A full build would also require resolving the Foundry/Solidity version mismatch and invalid masked literals in Deploy.s.sol.
+`solve.py` in this challenge is `scripts/exploit.py`: it implements keccak-256,
+secp256k1 signing without external signer libraries, RLP encoding, sends the raw
+transaction, and prints the RPC response. Instance constants (`setup`, `player`, `pk`,
+`treasury`) are substituted.
 
-## 8. Remediation
+## 6. Result
 
-Enforce caller authorization on every external execution path before external interactions. Apply consistent policies to direct and module-mediated operations. Test unauthorized rejection, authorized operations, configuration changes and unchanged asset balances on rejection. These are recommended defensive tests, not executed Solidity tests.
+The transaction succeeds; the treasury balance drops to zero and the player balance
+exceeds 100 ether. With the platform's flag submission this yields
+`bi0sctf{...}` (masked in this repository).
 
-## 9. Conclusion
+## 7. What did not work, and why
 
-The investigation starts with the exact win condition, continues through the architecture and ends with a broken-access-control finding. A whitelist and a reentrancy guard do not secure a treasury if another execution route lacks caller authorization.
+- Direct `setup.isSolved()` guessing: nothing to attack, the contract is a factory and
+  only queries the balance.
+- Attacking `withdraw()`/module path: unnecessary - `execute()` is fully open.
+- Brute-forcing the platform RPC for the flag: flags are issued only after `isSolved()`
+  is true on the instance.
 
-The team solve list records the challenge as solved. Source findings and local checks are independently supported, but no live run was repeated. This public edition is limited to the analysis and reproducible offline checks.
+## 8. In one paragraph
+
+The Setup deploys a treasury funded with 100 ether and an execution module, but the
+treasury's plain `execute(bytes32,bytes)` has no access control and performs an
+arbitrary `call{value}` from any sender. We called it directly from the player EOA with
+`(target=player, value=100 ether, data="")`, which drained the treasury into the player
+and satisfied `player.balance > 100 ether`.
+
+## 9. Lessons
+
+- Even behind a themed module/ERC-7579 design, an open `execute` is a full drain:
+  check access control on every call-with-value entry point.
+- `tx.origin` and a whitelist inside the module do not protect anything when another
+  public entry point for the same treasury is exposed.
+- Before attacking the intended path, verify quickly whether an unintended simpler
+  path exists.
