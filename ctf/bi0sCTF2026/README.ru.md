@@ -23,7 +23,7 @@
 
 ## Решённые задачи
 
-14 уникальных задач по предоставленному списку. ReportForge учтён один раз. Баллы приведены по списку решений, а не как подтверждённый итоговый командный результат.
+13 задач пользователя по предоставленному списку; ironvault решён сокомандником и исключён. ReportForge учтён один раз. Баллы приведены по списку решений, а не как подтверждённый итоговый командный результат.
 
 | Задача | Баллы | Райтап |
 | --- | ---: | --- |
@@ -36,10 +36,9 @@
 | [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | [Райтап](crypto/board-of-directors/README.ru.md) |
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 200 | [Райтап](misc/reportforge/README.ru.md) |
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | [Райтап](hardware/last-voyage/README.ru.md) |
-| [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
 | [Blinds](https://ctf.bi0s.in/challenge/35) | 100 | [Райтап](reverse/blinds/README.ru.md) |
 | [Chronos](https://ctf.bi0s.in/challenge/36) | 100 | [Райтап](android/chronos/README.ru.md) |
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | [Райтап](pwn/micro-notes/README.ru.md) |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | [Райтап](crypto/frostyy/README.ru.md) |
 
-Опубликовано: 13 из 14..
+Опубликовано: 13 из 13..
