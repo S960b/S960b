@@ -1,0 +1,10 @@
+# Board of Directors — флаг
+
+Получен с живого инстанса (`nc 3.111.13.29 36563`) по протоколу
+`unanimous_approval` в ответе `decrypted_token`.
+
+```
+bi0sCTF{1_ju5t_h0p3_7h1s_ch4l1_w4s_3nj0y4b13_4t_7h3_l3a5t}
+```
+
+Задача на платформе отмечена Solved.

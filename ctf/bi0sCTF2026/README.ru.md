@@ -33,7 +33,7 @@
 | [Through The Gates](https://ctf.bi0s.in/challenge/48) | 100 | [Райтап](crypto/through-the-gates/README.ru.md) |
 | [Weeping Trees](https://ctf.bi0s.in/challenge/44) | 100 | [Райтап](crypto/weeping-trees/README.ru.md) |
 | [The Waiting Game](https://ctf.bi0s.in/challenge/42) | 100 | [Райтап](misc/the-waiting-game/README.ru.md) |
-| [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | — |
+| [Board of Directors](https://ctf.bi0s.in/challenge/7) | 100 | [Райтап](crypto/board-of-directors/README.ru.md) |
 | [ReportForge](https://ctf.bi0s.in/challenge/24) | 100 | — |
 | [Last_Voyage](https://ctf.bi0s.in/challenge/10) | 100 | — |
 | [ironvault](https://ctf.bi0s.in/challenge/8) | 100 | — |
@@ -42,4 +42,4 @@
 | [Micro Notes](https://ctf.bi0s.in/challenge/17) | 100 | — |
 | [frostyy](https://ctf.bi0s.in/challenge/9) | 100 | — |
 
-Опубликовано: 7 из 14.
+Опубликовано: 8 из 14.
