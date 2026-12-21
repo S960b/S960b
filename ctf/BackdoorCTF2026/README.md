@@ -13,7 +13,7 @@ BackdoorCTF is the annual flagship security competition organized by InfoSecIITR
 
 ## Repository layout
 
-Write-ups follow the same convention as [Solar CTF 2026](../Solar2026/):
+Write-up structure:
 
 ```text
 <category>/<challenge>/
