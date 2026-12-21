@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="475" viewBox="0 0 1160 475" role="img" aria-labelledby="t d">
+<title id="t">Real Mario - a hidden journey through two executables and two secret warps</title>
+<desc id="d">Generator, fake executable, real dual-mode program, DOS win token, warp level 37, warp level 11, and final DOS flag.</desc>
+<rect width="1160" height="475" fill="#101825" rx="22"/>
+<rect x="30" y="24" width="1100" height="420" fill="#152237" stroke="#30455b" rx="20"/>
+<text x="60" y="72" font-size="32" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-weight="bold">ONE FILE. TWO GAMES. THREE TOKENS.</text>
+<text x="60" y="104" font-size="16" fill="#a8c1d9" font-family="Arial, Helvetica, sans-serif">Real Mario / BackdoorCTF 2026 / the seven-stage reverse-engineering journey</text>
+<g font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+<rect x="62" y="146" width="236" height="108" rx="12" fill="#304965" stroke="#80c2fd" stroke-width="2"/>
+<text x="180" y="183" font-size="18" font-weight="bold" fill="#ffffff">challenge.exe</text><text x="180" y="211" font-size="14" fill="#dbeafe">23 MB generator</text><text x="180" y="232" font-size="13" fill="#fcbf7c">fake 5-byte Marios</text>
+<rect x="340" y="146" width="236" height="108" rx="12" fill="#244d4e" stroke="#70d6b3" stroke-width="2"/>
+<text x="458" y="182" font-size="18" font-weight="bold" fill="#ffffff">Real Mario.exe</text><text x="458" y="208" font-size="14" fill="#d1fae5">51 KB PE32</text><text x="458" y="232" font-size="13" fill="#b5f9e3">WinForms + 16-bit DOS</text>
+<rect x="618" y="146" width="236" height="108" rx="12" fill="#493e67" stroke="#ccadff" stroke-width="2"/>
+<text x="736" y="182" font-size="18" font-weight="bold" fill="#ffffff">DOS Level 24</text><text x="736" y="208" font-size="14" fill="#ebe1ff">emulate win state</text><text x="736" y="232" font-size="13" fill="#dfceff">16-hex Win Token</text>
+<rect x="896" y="146" width="200" height="108" rx="12" fill="#5c4235" stroke="#f8bb77" stroke-width="2"/>
+<text x="996" y="182" font-size="18" font-weight="bold" fill="#ffffff">Press K</text><text x="996" y="208" font-size="14" fill="#fff1db">two keys unlock</text><text x="996" y="232" font-size="13" fill="#ffe0bd">AES-CTR warp</text>
+<path d="M298 201H340 M576 201H618 M854 201H896" stroke="#f2f7ff" stroke-width="3"/>
+<path d="M332 194l8 7-8 7 M610 194l8 7-8 7 M888 194l8 7-8 7" fill="#f2f7ff"/>
+<rect x="62" y="310" width="280" height="100" rx="12" fill="#334c35" stroke="#a1e78a" stroke-width="2"/>
+<text x="202" y="345" font-size="18" font-weight="bold" fill="#ffffff">WARP 1 / LEVEL 37</text><text x="202" y="370" font-size="14" fill="#ddf8d0">9 exact coins + 8 enemies</text><text x="202" y="390" font-size="13" fill="#c6f7a5">only the right mushroom</text>
+<rect x="422" y="310" width="280" height="100" rx="12" fill="#4a3d67" stroke="#cfb4ff" stroke-width="2"/>
+<text x="562" y="345" font-size="18" font-weight="bold" fill="#ffffff">WARP 2 / LEVEL 11</text><text x="562" y="370" font-size="14" fill="#f1e7ff">11 exact coins + 8 enemies</text><text x="562" y="390" font-size="13" fill="#e1cdff">32-hex DOS TOKEN</text>
+<rect x="782" y="310" width="314" height="100" rx="12" fill="#674736" stroke="#ffc07c" stroke-width="2"/>
+<text x="939" y="345" font-size="18" font-weight="bold" fill="#ffffff">BACK TO DOS</text><text x="939" y="370" font-size="14" fill="#ffead5">token + progress checks</text><text x="939" y="390" font-size="13" fill="#ffc48b">final accepted flag</text>
+<path d="M996 254V279H202V310 M342 360H422 M702 360H782" stroke="#f2f7ff" stroke-width="3" fill="none"/>
+<path d="M195 302l7 8 7-8 M414 353l8 7-8 7 M774 353l8 7-8 7" fill="#f2f7ff"/>
+</g></svg>

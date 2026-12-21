@@ -23,6 +23,6 @@ BackdoorCTF — ежегодное соревнование InfoSecIITR. Стр�
 | --- | --- | ---: | --- |
 | [SnipStash](https://backdoor.infoseciitr.in/challenges#SnipStash-34) | Web | 473 | [Райтап](web/snipstash/README.ru.md) |
 | [Clearloom](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | Web | 452 | [Райтап](web/clearloom/README.ru.md) |
-| [Real Mario](https://backdoor.infoseciitr.in/challenges#Real%20Mario-27) | Rev | 456 | — |
+| [Real Mario](https://backdoor.infoseciitr.in/challenges#Real%20Mario-27) | Rev | 456 | [Райтап](rev/real-mario/README.ru.md) |
 | [Gift Wrapper](https://backdoor.infoseciitr.in/challenges#Gift%20Wrapper-3) | Web | 484 | [Райтап](web/gift-wrapper/README.md) |
 | [Chainvote](https://backdoor.infoseciitr.in/challenges#Chainvote-18) | Crypto | 239 | [Райтап](crypto/chainvote/README.ru.md) |
