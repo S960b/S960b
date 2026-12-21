@@ -37,7 +37,7 @@ These five tasks were reported as solved by the player. **Points below are the a
 | Challenge | Category | Points earned | Write-up |
 | --- | --- | ---: | --- |
 | [SnipStash](https://backdoor.infoseciitr.in/challenges#SnipStash-34) | Web | 473 | [Write-up](web/snipstash/) |
-| [Clearloom](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | Web | 452 | — |
+| [Clearloom](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | Web | 452 | [Write-up](web/clearloom/) |
 | [Real Mario](https://backdoor.infoseciitr.in/challenges#Real%20Mario-27) | Rev | 456 | — |
 | [Gift Wrapper](https://backdoor.infoseciitr.in/challenges#Gift%20Wrapper-3) | Web | 484 | — |
 | [Chainvote](https://backdoor.infoseciitr.in/challenges#Chainvote-18) | Crypto | 239 | [Write-up](crypto/chainvote/) |
