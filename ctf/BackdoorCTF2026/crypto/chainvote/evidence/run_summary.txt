@@ -1,0 +1,25 @@
+ChainVote live run summary (sanitized)
+
+Target: <host>:6003
+
+Stage                                     Time from start
+pk_you matches users entry                immediate
+own proposal 2 yes ballot mined           immediate
+learned r_you = H(d, x_you, 3)            immediate
+enumerated g up to k=128 (149 solutions)  3.9s
+nextprime for 149 candidates              9.3s
+d found from pairs (99, 980), (105, 1652) 9.5s
+recovered keys for alice, bob, carol      immediate
+cast yes votes for alice, bob, carol      immediate
+proposal 2 tally                          50
+collected 128 Guardian checkpoints        23.0s
+LLL reduction recovered Guardian key      5.3s
+forged release signature accepted         immediate
+
+Rerun of the final solver on the same challenge found d from (99, 980)
+and (123, 500), tally 50, 128 checkpoints in 22.6s, LLL in 4.4s;
+the release signature was accepted again.
+
+Recovered flag is masked: flag{wh0...v0t3}
+
+Instance host and full flag are intentionally not stored.
