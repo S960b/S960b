@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- An admin bot reviews the URL you report by opening it in a browser. -->
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SnipStash</title>
+  <style>
+    body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#ddd;background:#15171c}
+    h1{margin-bottom:.2rem}h2{font-size:1rem;color:#9aa;margin-top:1.6rem}
+    #preview{border:1px solid #2c313a;border-radius:8px;padding:1rem;min-height:3rem;background:#1b1e24}
+    input,button,textarea{font:inherit;padding:.4rem .6rem;border-radius:6px;border:1px solid #333;background:#20242b;color:#ddd}
+    textarea{width:100%;box-sizing:border-box;resize:vertical}
+    .row{display:flex;gap:.5rem;margin-top:.5rem}.muted{color:#778;font-size:.85rem}
+  </style>
+</head>
+<body>
+  <h1>SnipStash</h1>
+  <div id="widgets" class="muted"></div>
+  <p class="muted">Paste a snippet of HTML and share the preview link with a teammate.</p>
+
+  <section>
+    <h2>Compose</h2>
+    <p class="muted">Paste a snippet of HTML, then update the preview.</p>
+    <form id="composeForm">
+      <textarea id="noteInput" rows="4" placeholder="&lt;b&gt;hello&lt;/b&gt;"></textarea>
+      <div class="row"><button type="submit">Update preview</button></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Preview</h2>
+    <div id="preview">ZZZ</div>
+  </section>
+
+  <section>
+    <h2>Share with the admin</h2>
+    <p class="muted">Not sure a snippet renders right? Send the preview URL to the site admin to review.</p>
+    <form id="reportForm" class="row" action="/report" method="POST">
+      <input id="reportUrl" name="url" style="flex:1" placeholder="https://host/?note=..." />
+      <button type="submit">Send to admin</button>
+    </form>
+    <div id="reportStatus" class="muted"></div>
+  </section>
+
+  <script nonce="/BUGjn/jBrpAuRJF+5SQgA==" src="/assets/app.bundle.js"></script>
+  <script nonce="/BUGjn/jBrpAuRJF+5SQgA==" src="/assets/report.js"></script>
+</body>
+</html>
