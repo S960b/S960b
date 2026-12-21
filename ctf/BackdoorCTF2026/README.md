@@ -1,5 +1,7 @@
 # BackdoorCTF 2026
 
+[Русская версия](README.ru.md)
+
 - **Dates:** December 19, 2026, 12:00 UTC – December 20, 2026, 12:00 UTC (24 hours)
 - **Format:** Online Jeopardy / task-based CTF
 - **Organizer:** [InfoSecIITR](https://infoseciitr.in/), the information security team at IIT Roorkee

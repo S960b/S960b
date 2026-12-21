@@ -1,5 +1,7 @@
 # Clearloom: путь решения
 
+[Описание](README.ru.md) | [Решение](solve.ru.md) | [English](solve.md) | [Задание](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | [Турнир](../../README.ru.md)
+
 ## 0. Общий план до деталей
 
 На входе задача выглядит как web, а на выходе оказывается задачей на решётки. Цепочка такая:

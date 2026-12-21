@@ -1,5 +1,7 @@
 # ChainVote: solving path
 
+[Overview](README.md) | [Solution](solve.md) | [Русский](solve.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Chainvote-18) | [Tournament](../../README.md)
+
 ## 0. The whole plan, before any details
 
 So that the reader knows where this is going, here is the chain first. The details follow.

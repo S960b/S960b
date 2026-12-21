@@ -1,5 +1,7 @@
 # SnipStash: путь к решению
 
+[Описание](README.ru.md) | [Решение](solve.ru.md) | [English](solve.md) | [Задание](https://backdoor.infoseciitr.in/challenges#SnipStash-34) | [Турнир](../../README.ru.md)
+
 ## 0. Весь план
 
 Почему этот раздел: чтобы читатель сразу видел цепочку и понимал, зачем нужен каждый шаг.

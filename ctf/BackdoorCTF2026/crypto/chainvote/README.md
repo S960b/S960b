@@ -1,5 +1,9 @@
 # ChainVote (crypto)
 
+[Overview](README.md) | [Solution](solve.md) | [Русский](README.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Chainvote-18) | [Tournament](../../README.md)
+
+**BackdoorCTF 2026 | Crypto | 239 points earned | Solved**
+
 Challenge metadata: 500 points, crypto category, 5 solves, author jrke.
 
 The service is a small decentralized voting simulator written in Python. It prints

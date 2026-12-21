@@ -1,6 +1,6 @@
 # Gift Wrapper: solving path
 
-[Challenge overview](README.md) | [Challenge page](https://backdoor.infoseciitr.in/challenges#Gift%20Wrapper-3)
+[Overview](README.md) | [Solution](solve.md) | [Русский](solve.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Gift%20Wrapper-3) | [Tournament](../../README.md)
 
 ## 0. What we need to accomplish
 

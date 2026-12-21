@@ -1,5 +1,9 @@
 # Clearloom (web)
 
+[Описание](README.ru.md) | [Решение](solve.ru.md) | [English](README.md) | [Задание](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | [Турнир](../../README.ru.md)
+
+**BackdoorCTF 2026 | Web | 452 полученных баллов | Решено**
+
 Clearloom - API рекламной clean-room платформы. Публичная точка входа - edge-прокси перед
 Flask-приложением; приложение общается с внутренним координатором, который агрегирует
 конверсии и хранит запечатанный attestation bundle. Консоль оператора обслуживается через

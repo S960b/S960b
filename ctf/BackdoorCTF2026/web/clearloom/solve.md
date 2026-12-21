@@ -1,6 +1,6 @@
 # Clearloom: solving path
 
-[Challenge overview](README.md) | [Russian version](solve.ru.md)
+[Overview](README.md) | [Solution](solve.md) | [Русский](solve.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | [Tournament](../../README.md)
 
 ## 0. The whole plan, before any details
 

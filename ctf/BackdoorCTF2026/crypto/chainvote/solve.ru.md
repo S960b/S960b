@@ -1,5 +1,7 @@
 # ChainVote: путь решения
 
+[Описание](README.ru.md) | [Решение](solve.ru.md) | [English](solve.md) | [Задание](https://backdoor.infoseciitr.in/challenges#Chainvote-18) | [Турнир](../../README.ru.md)
+
 ## 0. План целиком, до всех подробностей
 
 Чтобы читатель понимал, к чему мы идём, сразу опишу цепочку. Перехожу к деталям.

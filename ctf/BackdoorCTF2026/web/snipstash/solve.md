@@ -1,5 +1,7 @@
 # SnipStash - Prototype Pollution to jQuery 3.5.1 DOMEval gadget, beginner level
 
+[Overview](README.md) | [Solution](solve.md) | [Русский](solve.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#SnipStash-34) | [Tournament](../../README.md)
+
 ## What the task was
 
 SnipStash is a small page for sharing HTML snippets. You type a snippet into a textarea, press

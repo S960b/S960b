@@ -1,5 +1,9 @@
 # ChainVote (crypto)
 
+[Описание](README.ru.md) | [Решение](solve.ru.md) | [English](README.md) | [Задание](https://backdoor.infoseciitr.in/challenges#Chainvote-18) | [Турнир](../../README.ru.md)
+
+**BackdoorCTF 2026 | Crypto | 239 полученных баллов | Решено**
+
 Метаданные задачи: 500 очков, категория crypto, 5 решений, автор jrke.
 
 Сервис представляет собой небольшой симулятор децентрализованного голосования на

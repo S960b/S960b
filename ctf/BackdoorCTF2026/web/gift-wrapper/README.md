@@ -1,6 +1,6 @@
 # Gift Wrapper (Web)
 
-[Full solution](solve.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Gift%20Wrapper-3)
+[Overview](README.md) | [Solution](solve.md) | [Русский](README.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Gift%20Wrapper-3) | [Tournament](../../README.md)
 
 **BackdoorCTF 2026 | Web | 484 points earned | Solved**
 

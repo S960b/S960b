@@ -1,5 +1,9 @@
 # SnipStash - Prototype Pollution -> jQuery 3.5.1 DOMEval gadget
 
+[Описание](README.ru.md) | [Решение](solve.ru.md) | [English](README.md) | [Задание](https://backdoor.infoseciitr.in/challenges#SnipStash-34) | [Турнир](../../README.ru.md)
+
+**BackdoorCTF 2026 | Web | 473 полученных баллов | Решено**
+
 - **Платформа:** CTF (web)
 - **Категория:** Web
 - **Сложность:** Medium

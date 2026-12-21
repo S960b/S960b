@@ -1,6 +1,6 @@
 # Clearloom (Web)
 
-[Detailed solution](solve.md) | [Russian version](README.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Clearloom-35)
+[Overview](README.md) | [Solution](solve.md) | [Русский](README.ru.md) | [Challenge](https://backdoor.infoseciitr.in/challenges#Clearloom-35) | [Tournament](../../README.md)
 
 **BackdoorCTF 2026 | Web | 452 points earned | Solved**
 
