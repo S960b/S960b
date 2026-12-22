@@ -315,7 +315,10 @@ BEGIN
    n:=n/36;
  END LOOP;
  want_id:='pgv2-mg-'||substr(p_task_id,6)||'-'||suffix||'-report';
- IF p_message_id IS DISTINCT FROM want_id THEN
+ -- Keep v1 for in-flight work. The v3 prefix is disjoint
+ -- from both untagged decimal and base36 encodings.
+ IF p_message_id IS DISTINCT FROM want_id AND
+    p_message_id IS DISTINCT FROM ('pgv3-mg-'||substr(p_task_id,6)||'-'||p_task_seq::text||'-report') THEN
    RAISE EXCEPTION 'bound_report_id_mismatch' USING ERRCODE='P0001'; END IF;
  digest:=sha256(convert_to(p_lease_token::text,'UTF8'));
  SELECT * INTO d FROM bridge.dialogs WHERE task_id=p_task_id FOR UPDATE;
@@ -350,7 +353,9 @@ BEGIN
    RAISE EXCEPTION 'bound_report_insert_mismatch' USING ERRCODE='P0001'; END IF;
  INSERT INTO bridge.managed_report_binding(task_id,task_seq,report_seq,delivery_id,attempt,lease_digest,consumer,expected_version)
  VALUES(p_task_id,p_task_seq,p_task_seq+1,p_delivery_id,o.attempts,digest,p_consumer,p_expected_version);
- RETURN result;
+ IF bridge.ag_ack_managed_message(p_task_id,p_task_seq,p_delivery_id,p_lease_token,p_consumer) IS NOT TRUE THEN
+   RAISE EXCEPTION 'bound_ack_failed' USING ERRCODE='P0001'; END IF;
+ RETURN result || jsonb_build_object('delivery_acked',true);
 END $_$;
 
 
@@ -368,6 +373,17 @@ BEGIN
  IF session_user::text<>'bridge_agent' THEN RAISE EXCEPTION 'actor_denied' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM bridge.managed_dialogs r WHERE r.task_id=p_task_id) THEN
   RAISE EXCEPTION 'unregistered_dialog' USING ERRCODE='42501'; END IF;
+ -- A free reply is only valid for a delivered task (legacy early ACK)
+ -- or after an owner has handed back a delivered report.
+ PERFORM 1 FROM bridge.dialogs d JOIN bridge.messages m
+   ON (m.task_id=d.task_id AND m.seq=d.last_seq)
+   JOIN bridge.outbox o ON (o.task_id=m.task_id AND o.seq=m.seq)
+ WHERE d.task_id=p_task_id AND d.state='active' AND d.next_actor='agent'
+   AND d.version=p_expected_version AND NOT m.returned AND o.status='delivered'
+   AND ((m.sender='agent' AND m.kind='report')
+        OR (m.sender='chatgpt' AND m.kind='task'))
+ FOR UPDATE OF d,o;
+ IF NOT FOUND THEN RAISE EXCEPTION 'delivered_head_required' USING ERRCODE='P0001'; END IF;
  RETURN bridge.ag_send_message(p_task_id,p_message_id,'report',p_body,p_expected_version);
 END $$;
 
@@ -456,7 +472,9 @@ BEGIN
  JOIN bridge.dialogs d ON d.task_id=r.task_id
  WHERE x.task_id=p_task_id AND x.seq=p_seq AND m.message_id=p_message_id
  AND x.recipient='chatgpt' AND m.sender='agent' AND m.kind='report' AND NOT m.returned
- AND d.state='active' AND x.status='pending' AND x.available_at<=clock_timestamp()
+ AND d.state='active' AND (x.status='pending' OR
+      (x.status='leased' AND x.lease_until<=clock_timestamp()))
+ AND x.available_at<=clock_timestamp()
  FOR UPDATE OF x;
  IF NOT FOUND THEN RETURN jsonb_build_object('claimed',false); END IF;
  UPDATE bridge.outbox SET status='leased',attempts=attempts+1,
@@ -795,7 +813,7 @@ BEGIN
    ON (m.task_id=x.task_id AND m.seq=x.seq) JOIN bridge.dialogs d ON d.task_id=x.task_id
  WHERE x.task_id=p_task_id AND x.seq=p_seq AND x.recipient='agent'
    AND m.message_id=p_message_id AND m.returned=false AND d.state='active'
-   AND d.next_actor='agent'
+   AND d.last_seq=p_seq AND d.next_actor='agent'
    AND (x.status='pending' OR (x.status='leased' AND x.lease_until < clock_timestamp()))
    AND x.available_at <= clock_timestamp()
  FOR UPDATE OF x;

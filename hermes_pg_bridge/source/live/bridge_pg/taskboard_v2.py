@@ -1,12 +1,11 @@
 """Isolated, loopback-only Taskboard v2 with the original Taskboard static UI.
 
-No Git API. All writes require owner Basic auth, Origin and CSRF. The secret
+No Git API. Owner sessions use a signed cookie. API writes require Origin and CSRF. The secret
 file never appears in application responses. Deletes tombstone, not erase.
 """
 from __future__ import annotations
 
 import argparse
-import base64
 from datetime import datetime, timezone
 from contextlib import nullcontext
 import getpass
@@ -73,19 +72,8 @@ class App:
         self.hosts={'127.0.0.1:'+str(port),'localhost:'+str(port)}
         self.origins={'http://'+host for host in self.hosts}
 
-    def verify(self,header)->bool:
-        if not isinstance(header,str) or len(header)>1024 or not header.startswith('Basic '):
-            return False
-        try:
-            username, password=base64.b64decode(header[6:],validate=True).decode('utf-8').split(':',1)
-            if username!='owner':return False
-            hashed=hashlib.scrypt(password.encode(),salt=bytes.fromhex(self.auth['salt']),n=16384,r=8,p=1).hex()
-            return hmac.compare_digest(hashed,self.auth['digest'])
-        except (ValueError,UnicodeError,OverflowError):
-            return False
-
     def _password_ok(self,password:str)->bool:
-        if not isinstance(password,str): return False
+        if not isinstance(password,str) or not 12 <= len(password) <= 256: return False
         try:
             hashed=hashlib.scrypt(password.encode(),salt=bytes.fromhex(self.auth['salt']),n=16384,r=8,p=1).hex()
             return hmac.compare_digest(hashed,self.auth['digest'])
@@ -103,12 +91,11 @@ class App:
             part=part.strip()
             if not part.startswith('ptb='): continue
             tok=part[4:]
-            pieces=tok.split('.')
-            if len(pieces)!=3 or pieces[0]!='owner' or not pieces[1].isdigit(): continue
-            if int(pieces[1]) < int(time.time()): continue
-            expect=hmac.new(bytes.fromhex(self.auth['ticket_key']),
-                            f'owner\0{pieces[1]}'.encode(),hashlib.sha256).hexdigest()
-            if hmac.compare_digest(expect,pieces[2]): return True
+            match = re.fullmatch(r'owner\.([1-9][0-9]{0,10})\.[0-9a-f]{64}', tok)
+            if match:
+                expiry = int(match[1])
+                if expiry > int(time.time()) and hmac.compare_digest(tok, self._session_token(expiry)):
+                    return True
         return False
 
     def _session_cookie(self)->str:
@@ -150,25 +137,27 @@ class App:
                 ctype='text/javascript; charset=utf-8' if filename.endswith('.js') else 'text/css; charset=utf-8'
                 data=(ASSETS/filename).read_bytes();code=200
             elif method=='POST' and path=='/login':
-                try:
-                    _n=int(env.get('CONTENT_LENGTH') or '0')
-                    body=env['wsgi.input'].read(_n if _n>0 else 0).decode('utf-8','replace')
-                except Exception:
-                    body=''
-                _q=parse_qs(body)
-                _u=(_q.get('username') or [''])[0]
-                _pw=(_q.get('password') or [''])[0]
-                if _u=='owner' and self._password_ok(_pw):
+                size = env.get('CONTENT_LENGTH', '')
+                media = env.get('CONTENT_TYPE', '').split(';', 1)[0].strip().lower()
+                if (env.get('HTTP_ORIGIN') not in self.origins or media != 'application/x-www-form-urlencoded'
+                        or not re.fullmatch(r'[1-9][0-9]{0,3}', size) or int(size) > 4096):
+                    raise BridgeError('request_rejected')
+                body = env['wsgi.input'].read(int(size))
+                if len(body) != int(size):
+                    raise BridgeError('request_rejected')
+                form = parse_qs(body.decode('utf-8'), strict_parsing=True, errors='strict', max_num_fields=2)
+                passwords = form.get('password', [])
+                if form.get('username') == ['owner'] and len(passwords) == 1 and self._password_ok(passwords[0]):
                     headers['Set-Cookie']=self._session_cookie()
                     code=200;ctype='application/json; charset=utf-8';data=_json({'ok':True})
                 else:
                     code=401;ctype='application/json; charset=utf-8';data=_json({'ok':False,'error':'bad_credentials'})
             elif not authed:
-                if method=='GET' and path=='/' and not env.get('QUERY_STRING'):
+                if method=='GET' and path in ('/', '/login') and not env.get('QUERY_STRING'):
                     ctype='text/html; charset=utf-8';data=(ASSETS/'login.html').read_bytes();code=200
                 else:
                     code=401;ctype='application/json; charset=utf-8';data=_json({'ok':False,'error':'auth_required'})
-            elif method=='GET' and path=='/' and not env.get('QUERY_STRING'):
+            elif method=='GET' and path in ('/', '/login') and not env.get('QUERY_STRING'):
                 ctype='text/html; charset=utf-8';data=(ASSETS/'taskboard.html').read_bytes();code=200
             elif method=='GET' and path in ('/api/dialogs','/api/history'):
                 params=parse_qs(env.get('QUERY_STRING',''),strict_parsing=True)

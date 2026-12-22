@@ -1,7 +1,7 @@
 import {openWire} from './wire56.mjs';
 
 const retired = 'task_f2c64cfdf7894537b35a19a6def977c6';
-export function verifyFirstTurnScope(publicKey, taskId, message, state, priorFromAgent = false) {
+export function verifyFirstTurnScope(publicKey, taskId, message, state, prior = null) {
   if (taskId === retired || message.from !== 'chatgpt' || message.to !== 'mt'
       || message.kind !== 'task' || message.returned !== false) {
     throw Error('new_dialogue_message_identity');
@@ -9,9 +9,19 @@ export function verifyFirstTurnScope(publicKey, taskId, message, state, priorFro
   const hasCursor = Object.hasOwn(state.seen, taskId);
   const hasSession = Object.hasOwn(state.sessions, taskId);
   if (!hasCursor && !hasSession) {
-    // seq=1 — ChatGPT starts the dialogue; seq=2 — MT started and ChatGPT answers.
-    const firstInbound = message.seq === 1 || (message.seq === 2 && priorFromAgent === true);
-    if (!firstInbound) throw Error('new_dialogue_missing_cursor');
+    if (message.seq === 2) {
+      if (prior?.task_id !== taskId || prior.seq !== 1)
+        throw Error('new_dialogue_missing_prior');
+      if (prior.from === 'chatgpt' && prior.to === 'mt' && prior.kind === 'task' &&
+          prior.returned === true && prior.message_id !== message.message_id) {
+        // Only a signed, withdrawn first task may precede its replacement.
+        openWire(publicKey, taskId, prior.message_id, 1, prior.body);
+      } else if (prior.from !== 'mt' || prior.to !== 'chatgpt' || prior.returned !== false) {
+        throw Error('new_dialogue_ambiguous_prior');
+      }
+    } else if (message.seq !== 1) {
+      throw Error('new_dialogue_missing_cursor');
+    }
   } else if (!hasCursor || !hasSession || !Number.isSafeInteger(state.seen[taskId])
              || state.seen[taskId] < 1 || message.seq <= state.seen[taskId]) {
     throw Error('new_dialogue_cursor_mismatch');

@@ -54,12 +54,43 @@ class TestRuntime(unittest.TestCase):
         self.cap.mkdir(mode=0o700);self.root.mkdir(mode=0o700)
         for name,value in [('ROOT',self.root),('SESSION',self.root/'session.json'),('CAP',self.cap),('PERMIT',self.cap/'managed-mcp-write-permit35c.json'),('GATE',self.cap/'managed-writes-stage34d-armed'),('LOCK',self.cap/'.stage37a-revoke.lock')]:
             p=mock.patch.object(m,name,value);p.start();self.addCleanup(p.stop)
-        for name,replace in [('preflight_start',lambda:None),('owner',lambda:None),('trusted_dir',lambda path:None),('check_config',lambda:None),('watchdog_running',lambda:None),('boot_id',lambda:'a'*8+'-'+'b'*4+'-'+'c'*4+'-'+'d'*4+'-'+'e'*12)]:
+        for name,replace in [('health',lambda:None),('preflight_start',lambda:None),('owner',lambda:None),('trusted_dir',lambda path:None),('check_config',lambda:None),('watchdog_running',lambda:None),('boot_id',lambda:'a'*8+'-'+'b'*4+'-'+'c'*4+'-'+'d'*4+'-'+'e'*12)]:
             p=mock.patch.object(m,name,replace);p.start();self.addCleanup(p.stop)
         self.now=int(time.time())
     def run_quiet(self,fn,*a,**kw):
         with contextlib.redirect_stdout(io.StringIO()):return fn(*a,**kw)
     def open(self):self.run_quiet(m.start,self.now)
+    def test_outage_no_renewal(self):
+        self.open()
+        before = m.SESSION.read_bytes(), m.PERMIT.read_bytes(), m.GATE.stat().st_mtime_ns
+        with mock.patch.object(m, 'health', side_effect=m.Stop('down')):
+            self.run_quiet(m.tick, self.now+400)
+        self.assertEqual(before, (m.SESSION.read_bytes(), m.PERMIT.read_bytes(), m.GATE.stat().st_mtime_ns))
+        self.run_quiet(m.tick, self.now+410)
+        self.assertEqual(m.session_read()['last_renew_unix'], self.now+410)
+
+    def test_autostart_requires_previous_continuous_boot(self):
+        self.run_quiet(m.start, self.now, continuous=True)
+        self.assertTrue(m.validate_permit(self.now, None)['allow_create'])
+        old = m.session_read()['session_id']
+        self.run_quiet(m.autostart)
+        self.assertEqual(old, m.session_read()['session_id'])
+        with mock.patch.object(m, 'boot_id', return_value='c'*36):
+            self.run_quiet(m.autostart)
+            self.assertNotEqual(old, m.session_read()['session_id'])
+            self.assertEqual(m.session_read()['boot_id'], 'c'*36)
+            self.run_quiet(m.stop)
+        self.run_quiet(m.autostart)
+        self.assertFalse(m.PERMIT.exists())
+
+    def test_operator_stop_cancels_pending_restart(self):
+        self.run_quiet(m.start, self.now, continuous=True)
+        with mock.patch.object(m, 'boot_id', return_value='d'*36):
+            self.run_quiet(m.tick, self.now+5)
+            self.run_quiet(m.stop)
+            self.run_quiet(m.autostart)
+        self.assertFalse(m.GATE.exists())
+
     def test_start_active_one_task(self):
         self.open()
         doc=m.session_read();self.assertEqual(doc['status'],'active')

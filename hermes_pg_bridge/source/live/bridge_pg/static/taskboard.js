@@ -124,6 +124,10 @@ async function api(url, opts = {}) {
   target.username = '';
   target.password = '';
   const response = await fetch(target.href, {cache: 'no-store', ...opts});
+  if (response.status === 401) {
+    location.replace(location.origin + '/login');
+    throw new Error('Сессия истекла. Войдите снова.');
+  }
   const data = await response.json();
   if (!response.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + response.status));
   return data;

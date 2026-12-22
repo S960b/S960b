@@ -6,15 +6,6 @@ Never accesses broad bridge_app wrappers, raw tables, or the SDK. The read API
 is copied verbatim from the pinned Stage 34C artifact, with its own tests.
 """
 from __future__ import annotations
-import sys as _sys
-
-# When this process is spawned from the desktop AppImage, sys.executable points at
-# the AppImage and CPython loses the venv prefix, so the venv site-packages never
-# reaches sys.path and psycopg resolves to the mismatched system build.
-_VENV_SITE = '/home/kali/bridge-pg-v2/.venv/lib/python3.13/site-packages'
-if _VENV_SITE not in _sys.path:
-    _sys.path.insert(0, _VENV_SITE)
-
 import hashlib
 import json
 import os
@@ -23,6 +14,15 @@ import stat
 import sys
 import time
 from pathlib import Path
+# AppImage may report the wrong interpreter prefix. Select the Python ABI
+# of this process, independently of sys.executable and PYTHONPATH.
+_VENV_SITE = Path('/home/kali/bridge-pg-v2/.venv/lib') / (
+    f'python{sys.version_info.major}.{sys.version_info.minor}') / 'site-packages'
+if _VENV_SITE.is_dir():
+    sys.path.insert(0, str(_VENV_SITE))
+    if (_VENV_SITE / 'psycopg_binary').is_dir():
+        os.environ['PSYCOPG_IMPL'] = 'binary'
+
 import managed_read34c as read
 from agent_admission import LEGACY, AdmissionDenied, new_dialogue_write
 
@@ -119,6 +119,38 @@ def _bridge_diag58(exc, component):
 
 class Denied(Exception): pass
 
+
+def database_failure(exc):
+    # The pinned actor adapter wraps both connection errors and SQL rejections.
+    # Inspect exception classes/SQLSTATE only. Never log exception strings.
+    for _ in range(5):
+        if exc is None:
+            return False
+        state = getattr(exc, 'sqlstate', None)
+        if state:
+            return state.startswith('08') or state in ('57P01', '57P02', '57P03')
+        if isinstance(exc, (ConnectionError, TimeoutError)) or (
+                type(exc).__module__.startswith('psycopg') and
+                type(exc).__name__ in ('OperationalError', 'ConnectionTimeout')):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def report_ids(tid, seq):
+    suffix = ''
+    n = seq
+    while n:
+        n, digit = divmod(n, 36)
+        suffix = '0123456789abcdefghijklmnopqrstuvwxyz'[digit] + suffix
+    stem = 'pgv2-mg-' + tid[5:] + '-'
+    return 'pgv3-mg-' + tid[5:] + '-' + str(seq) + '-report', stem + suffix + '-report'
+
+
+class MissingReservation(ValueError):
+    """Only absence, never corrupt or mismatched state, permits ACK recovery."""
+
+
 def need(ok,code):
     if not ok: raise Denied(code)
 
@@ -196,10 +228,14 @@ def run_authorized(op, task_id, operation):
         need(stage39_scope(op,task_id) is not False,'stage34d_writes_not_armed')
         return operation()
     try:
-        with new_dialogue_write(op,task_id,stage39_scope):
+        with new_dialogue_write(op,task_id,lambda action, _: stage39_scope(action,task_id)):
             return operation()
-    except AdmissionDenied:
-        raise Denied('stage34d_writes_not_armed') from None
+    except AdmissionDenied as exc:
+        if stage39_scope('authorize', task_id) is False:
+            raise Denied('stage34d_writes_not_armed') from None
+        if isinstance(exc.__cause__, BlockingIOError) or exc.args == ('stage39_revoke_lock_busy',):
+            raise Denied('admission_busy') from None
+        raise Denied('dialogue_admission_unavailable') from None
 
 def identity(a):
     tid=read.check_id(a.task_id)
@@ -234,7 +270,7 @@ def one(agent,sql,params):
     # All statements are literal in this source. No caller-built SQL identifiers.
     return agent._one(sql,params)
 
-def _f07_reservation(tid, mid, seq, path=None):
+def _f07_reservation(tid, mid, seq, path=None, *, source_id=None):
     import os, stat, json, re, uuid
     from pathlib import Path
     if path is None:
@@ -258,17 +294,20 @@ def _f07_reservation(tid, mid, seq, path=None):
     value=json.loads(raw)
     if not isinstance(value,dict) or not isinstance(value.get('inflight'),dict):
         raise ValueError('bound_state_invalid')
-    r=value['inflight'].get(tid)
-    if not isinstance(r,dict) or type(seq) is not int or not 1<=seq<=9007199254740990 or not isinstance(tid,str) or not re.fullmatch(r'task_[0-9a-f]{32}',tid):
-        raise ValueError('bound_reservation_missing')
-    n=seq; suffix=''
-    while n:
-        n,x=divmod(n,36)
-        suffix='0123456789abcdefghijklmnopqrstuvwxyz'[x]+suffix
-    if mid!='pgv2-mg-'+tid[5:]+'-'+suffix+'-report':
+    if type(seq) is not int or not 1 <= seq <= 9007199254740990 or not TASK.fullmatch(tid):
+        raise ValueError('bound_reservation_invalid')
+    current, legacy = report_ids(tid, seq)
+    if mid not in (current, legacy):
         raise ValueError('bound_report_id_mismatch')
-    if type(r.get('seq')) is not int or r['seq']!=seq or r.get('phase')!='prompt_attempted' or not isinstance(r.get('message_id'),str) or not r['message_id']:
+    if tid not in value['inflight']:
+        raise MissingReservation('bound_reservation_missing')
+    r = value['inflight'][tid]
+    if not isinstance(r, dict) or type(r.get('seq')) is not int or r['seq'] != seq or (
+            r.get('phase') != 'prompt_attempted' or not r.get('message_id')
+            or r.get('message_id') != source_id):
         raise ValueError('bound_reservation_mismatch')
+    if mid != r.get('report_id', legacy):
+        raise ValueError('bound_report_id_mismatch')
     did=r.get('delivery_id')
     tok=r.get('lease_token')
     if type(did) is not int or not 1<=did<=9223372036854775807 or not isinstance(tok,str) or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',tok):
@@ -344,40 +383,42 @@ def dispatch(a,agent,*,write_allowed=False):
                 r.get('created') is True and type(r.get('seq')) is int and
                 r['seq']==expected_seq and type(r.get('version')) is int and
                 r['version']==expected_version)
-        try:
-            bound_reservation=_f07_reservation(tid,mid,expected_seq-1)
-        except ValueError:
-            bound_reservation=None
-        if bound_reservation is None:
-            # The inbound lease may already be ACKed by the receiver before the agent
-            # writes its report. The dialog turn (next_actor=agent), version token and
-            # message id/seq checks below still enforce a single, current reply.
-            msgs=page.get('messages')
-            need(isinstance(msgs,list) and len(msgs)>=1 and isinstance(msgs[0],dict),
-                 'bound_reservation_missing')
+        messages = page.get('messages')
+        need(isinstance(messages, list) and messages and isinstance(messages[0], dict),
+             'invalid_dialog_head')
+        source = messages[0]
+        need(source.get('seq') == last_seq and source.get('returned') is False
+             and isinstance(source.get('message_id'), str) and MID.fullmatch(source['message_id']),
+             'invalid_dialog_head')
+        bound_reservation = None
+        if source.get('sender') == 'chatgpt':
+            need(source.get('recipient') == 'agent' and source.get('kind') == 'task',
+                 'bound_task_mismatch')
             try:
-                result=one(agent,'SELECT bridge.ag_send_managed_report(%s,%s,%s,%s) AS result',(tid,mid,body,version))
-            except Exception as _e58:
-                try:
-                    with open('/home/kali/.local/state/bridge-pg-v2/report-send.log','a') as _f:
-                        _f.write(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) +
-                                 ' report_send_failed ' + type(_e58).__name__ + ': ' + str(_e58) +
-                                 ' | cause=' + repr(getattr(_e58,'__cause__',None))[:200] + '\n')
-                except OSError:
-                    pass
-                result=None
+                bound_reservation = _f07_reservation(tid, mid, last_seq, source_id=source['message_id'])
+            except MissingReservation:
+                delivery = one(agent, 'SELECT bridge.ag_managed_delivery_status(%s,%s) AS result',
+                               (tid, last_seq))
+                need(isinstance(delivery, dict) and delivery.get('status') == 'delivered'
+                     and type(delivery.get('delivery_id')) is int and delivery['delivery_id'] > 0,
+                     'bound_reservation_missing')
+            except (OSError, ValueError) as exc:
+                code = str(exc) if type(exc) is ValueError and str(exc).startswith('bound_') else 'bound_state_invalid'
+                raise Denied(code) from None
         else:
-            try:
-                result=one(agent,'SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,%s,%s,%s,%s::uuid,%s) AS result',(tid,mid,body,version,*bound_reservation,'mt-pg-managed'))
-            except Exception as _e58:
-                try:
-                    with open('/home/kali/.local/state/bridge-pg-v2/report-send.log','a') as _f:
-                        _f.write(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) +
-                                 ' report_send_failed ' + type(_e58).__name__ + ': ' + str(_e58) +
-                                 ' | cause=' + repr(getattr(_e58,'__cause__',None))[:200] + '\n')
-                except OSError:
-                    pass
-                result=None
+            # Operator hand-back after a delivered agent report.
+            need(source.get('sender') == 'agent' and source.get('recipient') == 'chatgpt'
+                 and source.get('kind') == 'report', 'invalid_hand_back')
+        try:
+            if bound_reservation is None:
+                result = one(agent, 'SELECT bridge.ag_send_managed_report(%s,%s,%s,%s) AS result',
+                             (tid, mid, body, version))
+            else:
+                result = one(agent, 'SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,%s,%s,%s,%s::uuid,%s) AS result',
+                             (tid, mid, body, version, *bound_reservation, CONSUMER))
+        except Exception as exc:
+            _bridge_diag58(exc, 'managed_agent_cli')
+            result = None
         if exact_receipt(result):
             created=True
         else:
@@ -402,10 +443,12 @@ def dispatch(a,agent,*,write_allowed=False):
                      row.get('message_id')==mid and row.get('sender')=='agent' and
                      row.get('recipient')=='chatgpt' and row.get('kind')=='report' and
                      row.get('returned') is False and row.get('body')==body,'report_commit_unconfirmed')
-            except Exception:
+            except Exception as exc:
+                if database_failure(exc):
+                    raise Denied('report_commit_unconfirmed_database_unavailable') from None
                 raise Denied('report_commit_unconfirmed') from None
             created=False
-        if bound_reservation is not None:
+        if bound_reservation is not None and not (created and result.get('delivery_acked') is True):
             # Close the inbound delivery together with the report so the consumer
             # never sees a stale "leased" after the answer already exists. The
             # receiver's periodic reconciliation stays as the fallback.
@@ -450,7 +493,8 @@ def main(argv=None):
         return 2
     except Exception as _diagnostic_exc58:
         _bridge_diag58(_diagnostic_exc58, 'managed_agent_cli')
-        print('{"ok":false,"error":"managed_actor_unavailable"}')
+        code = 'bridge_database_unavailable' if database_failure(_diagnostic_exc58) else 'managed_actor_unavailable'
+        print(json.dumps({'ok':False, 'error':code}))
         return 2
 
 if __name__=='__main__':raise SystemExit(main())

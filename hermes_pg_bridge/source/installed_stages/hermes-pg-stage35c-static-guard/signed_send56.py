@@ -35,14 +35,19 @@ def load_reservation(tid,root=ROOT):
             raise ValueError("signer directory")
         r=Reservation(path,sk,tid);r.initialize();return r
     return Reservation(path,sk,tid)
-def submit(cg,tid,mid,body,expected_version,reservation):
+def submit(cg,tid,mid,body,expected_version,reservation,*,head=None):
     if reservation.tid!=tid:raise ValueError("signed scope")
     # Head is metadata only, not source of body. Do not sign database-returned text.
-    head=cg._one("SELECT bridge.cg_managed_detail(%s) AS result",(tid,))
+    if head is None:
+        head=cg._one("SELECT bridge.cg_managed_detail(%s) AS result",(tid,))
     if not isinstance(head,dict) or head.get("registered") is not True:
         raise ValueError("not registered")
     seq,wire=reservation.reserve(mid,body,expected_version,head)
-    result=cg._one("SELECT bridge.cg_send_managed_task(%s,%s,%s,%s) AS result",(tid,mid,wire,expected_version))
+    try:
+        result=cg._one("SELECT bridge.cg_send_managed_task(%s,%s,%s,%s) AS result",(tid,mid,wire,expected_version))
+    except Exception as exc:
+        # The transaction may have committed. Resolve by id, never sign a new one.
+        raise ValueError("signed send outcome uncertain") from exc
     if not isinstance(result,dict) or result.get("task_id")!=tid or result.get("message_id")!=mid or type(result.get("seq")) is not int or result["seq"]!=seq or result.get("sender")!="chatgpt" or result.get("recipient")!="agent" or result.get("returned") is not False or type(result.get("created")) is not bool:
         raise ValueError("signed send outcome uncertain")
     return result

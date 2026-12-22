@@ -69,7 +69,10 @@ class Policy(unittest.TestCase):
         self.assertIn('if used:return await receive()',Path(guard35g.__file__).read_text())
         self.assertNotIn("if used:return {'type':'http.request'",Path(guard35g.__file__).read_text())
     def test_service_pins_exact_35c(self):
-        self.assertEqual(len(service35g.PINS),4)
+        self.assertEqual(len(service35g.PINS),7)
+        for path, digest in service35g.PINS.items():
+            local = Path(__file__).resolve().parents[1] / path.parent.name / path.name
+            self.assertEqual(hashlib.sha256(local.read_bytes()).hexdigest(), digest, path.name)
         self.assertEqual(service35g.PINS[service35g.C/'static_guard35c.py'],stage35g.OLD_SHA)
         self.assertEqual(service35g.PINS[service35g.G/'guard35g.py'],stage35g.FIX_SHA)
     def test_dropin_only_targeted_service(self):

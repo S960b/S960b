@@ -1,8 +1,7 @@
 import {verifyFirstTurnScope} from "./first_receive.mjs";
 import { isRevoked as isOwnerRevoked57 } from "./owner_turn57.mjs";
-import { stage37b2cClearAfterDefiniteNoClaim, stage37b2cIntentPresent, stage37b2cWriteIntent, stage37b2cClearAfterAck, stage37b2cFinalizeAfterConfirmedAck } from "/home/kali/hermes-pg-stage37b2c-claim-intent/intent37b2c.mjs";
-// MT Git Inbox — serialized, crash-conservative receiver (P32.4 review).
-// No Git writes. One active Git dialogue -> one persistent MT agent session.
+import { stage37b2cClearAfterDefiniteNoClaim, stage37b2cIntentPresent, stage37b2cWriteIntent, stage37b2cClearAfterAck } from "./intent37b2c.mjs";
+// One managed PostgreSQL dialogue per persistent MT session.
 // A shared exclusive file lock serializes ALL instances; a durable in-flight
 // reservation blocks automatic redispatch after an ambiguous SDK result.
 import { appendFileSync, closeSync, existsSync, fsyncSync, lstatSync, watch,
@@ -306,7 +305,8 @@ function cli(request, timeoutMs = CLI_TIMEOUT_MS) {
   }
   return new Promise((resolve, reject) => {
     const env = { ...process.env,
-      PYTHONPATH: CODE + "/.venv/lib/python3.13/site-packages:" + CODE };
+      PYTHONPATH: CODE };
+    delete env.PYTHONHOME;
     delete env.APPDIR;
     delete env.APPIMAGE;
     const child = spawn(PYTHON, [
@@ -352,7 +352,7 @@ function cli(request, timeoutMs = CLI_TIMEOUT_MS) {
 function managedReportId(taskId, seq) {
   if (!/^task_[0-9a-f]{32}$/.test(taskId) ||
       !Number.isSafeInteger(seq) || seq < 1) throw new Error("managed_report_id_invalid");
-  return "pgv2-mg-" + taskId.slice(5) + "-" + seq.toString(36) + "-report";
+  return "pgv3-mg-" + taskId.slice(5) + "-" + seq + "-report";
 }
 function buildPrompt(dialog, message) {
   const reportId = managedReportId(dialog.task_id, message.seq);
@@ -425,45 +425,11 @@ async function listAll(cliCall) {
   }
   throw new Error("dialog_page_limit");
 }
-function looksLikeMissingSession(e) {
-  // Weak signals only. Never sufficient on its own: must be confirmed against
-  // the application database before any recreation.
-  const status = e?.status ?? e?.response?.status ?? e?.data?.status ?? e?.cause?.status;
-  const parts = [e?.name, e?.code, e?.message, e?.error, e?.data?.message,
-                 e?.cause?.message, e?.cause?.name, String(e?.constructor?.name || "")];
-  try { parts.push(JSON.stringify(e)); } catch (_) {}
-  const text = parts.filter((x) => typeof x === "string" && x).join(" ");
-  return status === 404 || e?.code === "NOT_FOUND" || /not\s*found/i.test(text)
-    || /NotFound/i.test(text) || /Unexpected end of JSON input/i.test(text);
-}
-
-function sessionExistsInDb(sessionId) {
-  // Objective check: the session table is the source of truth. Read-only probe.
-  // Returns true / false / null (unknown -> caller must NOT recreate).
-  if (typeof sessionId !== "string" || !sessionId) return null;
-  const py = "\nimport sqlite3,sys\n" +
-    "try:\n" +
-    "    c=sqlite3.connect('file:/home/kali/.local/share/gigatool/opencode.db?mode=ro',uri=True)\n" +
-    "    n=c.execute('select count(*) from session where id=?',(sys.argv[1],)).fetchone()[0]\n" +
-    "    print('YES' if n else 'NO')\n" +
-    "except Exception:\n" +
-    "    print('UNKNOWN')\n";
-  try {
-    const r = spawnSync("/usr/bin/python3", ["-c", py, sessionId], { timeout: 5000, encoding: "utf8" });
-    const out = String(r?.stdout || "").trim();
-    if (out === "YES") return true;
-    if (out === "NO") return false;
-    return null;
-  } catch (_) {
-    return null;
-  }
-}
-
 function sessionDirectoryInDb(sessionId) {
   // The directory a session was created in. The SDK resolves the request
   // workspace from query.directory, so writing to a session from a different
   // directory runs the turn against the wrong workspace. Read-only and bounded;
-  // null means unknown and the caller falls back to its own directory.
+  // null means unknown and dispatch stops before prompting.
   if (typeof sessionId !== "string" || !sessionId) return null;
   const py = "\nimport sqlite3,sys\n" +
     "try:\n" +
@@ -477,46 +443,6 @@ function sessionDirectoryInDb(sessionId) {
     const out = String(r?.stdout || "").trim();
     if (!out || out === "NONE" || out === "UNKNOWN") return null;
     return out.startsWith("/") ? out : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function isSessionNotFound(e) {
-  // SDK errors arrive in several shapes: {name,message}, {status}, {data:{message}},
-  // wrapped causes, or plain strings. Match on a flattened text, never on structure.
-  const status = e?.status ?? e?.response?.status ?? e?.data?.status ?? e?.cause?.status;
-  const parts = [e?.name, e?.code, e?.message, e?.error, e?.data?.message,
-                 e?.cause?.message, e?.cause?.name, String(e?.constructor?.name || "")];
-  try { parts.push(JSON.stringify(e)); } catch (_) {}
-  const text = parts.filter((x) => typeof x === "string" && x).join(" ");
-  if (status === 404 || e?.code === "NOT_FOUND"
-      || /not\s*found/i.test(text) || /NotFound/i.test(text)) return true;
-  // Observed in production: writing to a deleted session returns an empty body,
-  // so the SDK fails while parsing it. Treat that specific parse failure as a
-  // missing session; any other syntax error stays transient.
-  return /Unexpected end of JSON input/i.test(text);
-}
-function latestSessionForDirectory(directory) {
-  // First-contact hint only: the chat this plugin instance was started for.
-  // Read-only and bounded; any uncertainty returns null so the caller falls back
-  // to creating its own session. Never used when a durable binding already
-  // exists, so it can never move an established dialogue to another chat.
-  if (typeof directory !== "string" || !directory) return null;
-  const py = "\nimport sqlite3,sys\n" +
-    "try:\n" +
-    "    c=sqlite3.connect('file:/home/kali/.local/share/gigatool/opencode.db?mode=ro',uri=True)\n" +
-    "    q=('select id from session where directory=? '\n" +
-    "       'order by time_updated desc limit 1')\n" +
-    "    r=c.execute(q,(sys.argv[1],)).fetchone()\n" +
-    "    print(r[0] if r else 'NONE')\n" +
-    "except Exception:\n" +
-    "    print('UNKNOWN')\n";
-  try {
-    const r = spawnSync("/usr/bin/python3", ["-c", py, directory], { timeout: 5000, encoding: "utf8" });
-    const out = String(r?.stdout || "").trim();
-    if (!out || out === "NONE" || out === "UNKNOWN") return null;
-    return /^ses_[A-Za-z0-9]+$/.test(out) ? { id: out, directory } : null;
   } catch (_) {
     return null;
   }
@@ -545,6 +471,7 @@ async function dispatch(ctx, dialog, message, state) {
       !lease.lease_token || !Number.isSafeInteger(lease.delivery_id) || lease.delivery_id <= 0)
     throw new Error("managed_claim_receipt_uncertain");
   state.inflight[key] = { seq: message.seq, message_id: message.message_id,
+                         report_id: managedReportId(key, message.seq),
                          phase: "reserved", delivery_id: lease.delivery_id,
                          lease_token: lease.lease_token };
   saveState(ctx.paths, state);
@@ -553,22 +480,13 @@ async function dispatch(ctx, dialog, message, state) {
   const authBeforeSdk = await ctx.cliCall({op:"authorize", task_id:key});
   if (authBeforeSdk?.authorized !== true)
     throw new Error("managed_pre_sdk_authorization_denied");
-  // Routing is deterministic: a durable binding for this dialogue always wins,
-  // so the destination cannot drift when the owner switches chats or when the
-  // app restarts and loads the plugin again. The live-chat lookup is only a
-  // first-contact hint for a dialogue that has no binding yet; whatever it
-  // resolves is persisted immediately and then stays authoritative.
+  // A durable binding wins. New dialogues always get a dedicated session.
   let sessionID = state.sessions[key];
   // Resolved below: null means "not known yet" and forces the fail-closed gate.
   let promptDirectory = null;
   if (typeof sessionID === "string" && sessionID) {
     if (ctx.log) ctx.log("route_durable_binding " + key + " session=" + sessionID);
   }
-  // P35+: never adopt a pre-existing chat for a new dialogue. Adoption bound
-  // bridge work to whatever chat happened to be newest in the plugin directory
-  // (in practice the LinkedIn cron session in /home/kali), which the owner
-  // cannot see in the sidebar. A dialogue without a durable binding always gets
-  // its own dedicated, owner-visible session below.
   if (!sessionID) {
     delete state.sessions[key];
     state.inflight[key].phase = "create_attempted";
@@ -610,9 +528,6 @@ async function dispatch(ctx, dialog, message, state) {
     throw new Error("managed_pre_prompt_authorization_denied");
   state.inflight[key].phase = "prompt_attempted";
   saveState(ctx.paths, state);
-  // The directory is a parameter, never captured: a recovery recreates the
-  // session in a possibly different directory, and the retry must send the
-  // prompt into the same directory the session was just created in.
   // The prompt is bounded: it runs while the cross-instance tick lock is held,
   // and a prompt that never settles used to keep that lock forever, stalling
   // every other dialogue. A timeout leaves the durable reservation in place
@@ -641,10 +556,7 @@ async function dispatch(ctx, dialog, message, state) {
   }
   // No 'seen' receipt until PostgreSQL confirms this specific lease.
   const ackProofStart59 = Date.now();
-  const managedCompletion = await ctx.cliCall({op:"view", task_id:key, offset:0, limit:2});
-  const reserved59 = {seq:message.seq, message_id:message.message_id};
-  if (!confirmedMtResponseAfter(managedCompletion, key, reserved59) &&
-      !await readBoundReport59(ctx, key, reserved59))
+  if (!await readBoundReport59(ctx, key, state.inflight[key]))
     throw new Error("managed_report_not_confirmed");
   const ackStart59 = Date.now();
   const acked = await ctx.cliCall({op:"ack", task_id:key, seq:message.seq,
@@ -659,11 +571,12 @@ async function dispatch(ctx, dialog, message, state) {
 
 async function readBoundReport59(ctx, taskId, reserved) {
   // This is a read-only proof lookup. Any inconsistent/missing page is not proof.
-  const first = await ctx.cliCall({op:"view", task_id:taskId, offset:0, limit:1});
+  const first = await ctx.cliCall({op:"view", task_id:taskId, offset:0, limit:2});
   if (first?.task_id !== taskId ||
       !Number.isSafeInteger(first?.seq) || first.seq < reserved.seq + 1) return false;
   const offset = first.seq - (reserved.seq + 1);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return false;
+  if (offset === 0) return confirmedMtResponseAfter(first, taskId, reserved);
   const proof = await ctx.cliCall({op:"view", task_id:taskId, offset, limit:2});
   return proof?.seq === first.seq && confirmedMtResponseAfter(proof, taskId, reserved);
 }
@@ -675,12 +588,14 @@ function confirmedMtResponseAfter(snapshot, taskId, reserved) {
   const sent = snapshot.history.find((m) =>
     m?.seq === reserved.seq && m.message_id === reserved.message_id &&
     m.from === "chatgpt" && m.to === "mt" && m.kind === "task" && m.returned === false);
-  // The agent may legitimately answer with a unique report id (for example when
-  // the canonical one was already used by an older message). The SQL layer still
-  // guarantees one report per turn, so match on the position and direction only.
+  // Legacy reservations have no report_id. Keep their positional proof
+  // for old noncanonical replies, but never relax a new reservation.
+  if (Object.hasOwn(reserved, "report_id") &&
+      reserved.report_id !== managedReportId(taskId, reserved.seq)) return false;
   const answered = snapshot.history.find((m) =>
     m?.seq === reserved.seq + 1 && m.from === "mt" && m.to === "chatgpt" &&
     m.kind === "report" && typeof m.message_id === "string" && m.message_id &&
+    (!Object.hasOwn(reserved, "report_id") || m.message_id === reserved.report_id) &&
     m.returned === false);
   return Boolean(sent && answered);
 }
@@ -729,27 +644,12 @@ async function reconcileAnsweredInflight(ctx, state, dialog) {
       reserved.reconcile_checked_ms > now - INFLIGHT_RECONCILE_MS) return false;
   reserved.reconcile_checked_ms = now;
   saveState(ctx.paths, state);
-  let first;
   try {
-    first = await ctx.cliCall({op:"view", task_id:taskId, offset:0, limit:1});
-  } catch {
-    ctx.log("managed_inflight_view_unavailable " + taskId);
-    return false;
-  }
-  if (!Number.isSafeInteger(first?.seq) || first.seq < reserved.seq+1) return false;
-  // bridge.view_dialog is newest-first: offset points at expected answer seq+1.
-  const offset = first.seq - (reserved.seq + 1);
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return false;
-  let proof;
-  try {
-    proof = await ctx.cliCall({op:"view", task_id:taskId, offset, limit:2});
+    if (!await readBoundReport59(ctx, taskId, reserved)) return false;
   } catch {
     ctx.log("managed_inflight_proof_unavailable " + taskId);
     return false;
   }
-  // Detect racing new messages; never ACK on inconsistent pagination.
-  if (proof?.seq !== first.seq ||
-      !confirmedMtResponseAfter(proof, taskId, reserved)) return false;
   if (!Number.isSafeInteger(reserved.delivery_id) || reserved.delivery_id <= 0 ||
       typeof reserved.lease_token !== "string" ||
       !/^[0-9a-fA-F-]{36}$/.test(reserved.lease_token)) {
@@ -770,13 +670,9 @@ async function reconcileAnsweredInflight(ctx, state, dialog) {
     ctx.log("managed_inflight_ack_confirmed " + taskId + " seq=" + reserved.seq);
     return true;
   }
-  // The agent demonstrably answered (confirmedMtResponseAfter above), but the
-  // reserved lease is gone (e.g. the reply landed through the free-report path).
-  // Resolve the reservation anyway: bump seen to the reserved seq so the old
-  // task is never re-prompted, and let newer messages dispatch normally.
+  // Delivery remains uncertain. Reconcile this same lease on the next tick.
   ctx.log("managed_inflight_ack_unresolved " + taskId + " seq=" + reserved.seq);
-  commitConfirmedDelivery(ctx, state, taskId, reserved.seq, reserved.message_id);
-  return true;
+  return false;
 }
 
 export async function runTick(ctx) {
@@ -820,7 +716,7 @@ export async function runTick(ctx) {
       let snapshot;
       try {
         snapshot = await ctx.cliCall({op:"view", task_id:dialog.task_id,
-                                     offset:0, limit:1});
+                                     offset:0, limit:2});
       } catch { ctx.log("managed_dialog_view_failed " + dialog.task_id); continue; }
       const msg = latestPending(snapshot, state.seen[dialog.task_id] || 0);
       if (!msg) continue;
@@ -828,26 +724,17 @@ export async function runTick(ctx) {
       try {
         full = await ctx.cliCall({op:"read", task_id:dialog.task_id,
                                   seq:msg.seq, message_id:msg.message_id});
-        if (!full || full.seq !== msg.seq || full.message_id !== msg.message_id ||
+        if (!full || full.task_id !== dialog.task_id || full.returned !== false ||
+            snapshot.task_id !== dialog.task_id || snapshot.seq !== full.seq || full.seq !== msg.seq || full.message_id !== msg.message_id ||
             full.from !== "chatgpt" || full.to !== "mt" ||
             full.kind !== "task" || typeof full.body !== "string")
           throw new Error("managed_message_mismatch");
       } catch { ctx.log("managed_task_read_failed " + dialog.task_id); continue; }
       if (ctx.dryRun) { ctx.log("managed_dry_run " + dialog.task_id + " seq=" + msg.seq); continue; }
       try {
-        let priorFromAgent = false;
-        if (!legacy && full.seq === 2 && !Object.hasOwn(state.seen, dialog.task_id) &&
-            !Object.hasOwn(state.sessions, dialog.task_id)) {
-          try {
-            const two = await ctx.cliCall({op:"view", task_id:dialog.task_id, offset:0, limit:2});
-            const prior = Array.isArray(two?.history) ? two.history[1] : null;
-            priorFromAgent = !!prior && prior.seq === 1 && prior.from === "mt" &&
-                             prior.to === "chatgpt";
-          } catch { priorFromAgent = false; }
-        }
         const verified = legacy
           ? verifiedMessage(signedPublic,dialog,full,state)
-          : verifyFirstTurnScope(signedPublic,dialog.task_id,full,state,priorFromAgent);
+          : verifyFirstTurnScope(signedPublic,dialog.task_id,full,state,snapshot.history[1]);
         if (!legacy) {
           const admission = await ctx.cliCall({op:"authorize", task_id:dialog.task_id});
           if (admission?.authorized !== true) continue;
@@ -952,41 +839,20 @@ const createServer62 = async (input = {}, options = {}) => {
     throw new Error("managed_dry_run_invalid");
   const dryRun = options.dry_run !== false;
   const tickMs = Number(options.tick_ms) > 0 ? Number(options.tick_ms) : TICK_MS;
-  // Optional allowlist: when task_ids is given, only those dialogues are polled.
-  // An empty or malformed list is treated as "no filter" so a typo can never
-  // silently stop every delivery, and unknown ids are dropped rather than
-  // accepted as free-form text.
-  function stage34ebPilotTaskIds(options) {
-  const ids = options && options.task_ids;
-  // Fail closed unless EXACTLY ONE explicit managed ID is supplied.
-  if (!Array.isArray(ids) || ids.length !== 1 ||
-      typeof ids[0] !== "string" ||
-      !/^task_[0-9a-f]{32}$/.test(ids[0]) ||
-      ids[0] === "task_f2c64cfdf7894537b35a19a6def977c6")
-    return Object.freeze([]);
-  return Object.freeze([ids[0]]);
-}
-const taskIds = stage34ebPilotTaskIds(options);
+  const taskIds = options.task_ids;
+  if (!Array.isArray(taskIds) || taskIds.length !== 1 ||
+      typeof taskIds[0] !== "string" || !/^task_[0-9a-f]{32}$/.test(taskIds[0]) ||
+      taskIds[0] === "task_f2c64cfdf7894537b35a19a6def977c6")
+    throw new Error("signed_scope_invalid");
   const paths = pathsFor(STATE_DIR);
   const log = logger(typeof options.log_file === "string"
     ? options.log_file : paths.log);
-      const bridgeDirectory = join(HOME, "Documents/MultiTool/HomeChats/Bridge");
-      try { mkdirSync(bridgeDirectory, { recursive: true, mode: 0o755 }); } catch (_) {}
-      const ctx = { paths, cliCall: cli, client: input?.client,
-                    directory: input?.directory || join(HOME, "Documents/MultiTool/HomeChats"),
-                    bridgeDirectory,
-                    resolveLiveChat: () => latestSessionForDirectory(
-                      input?.directory || join(HOME, "Documents/MultiTool/HomeChats")),
-                    sessionDirectory: sessionDirectoryInDb,
-                    taskIds: taskIds && taskIds.length ? taskIds : null,
-                    firstTurnEnabled: (() => {
-                      try {
-                        const m = join(HOME, ".config/bridge-pg-v2/first-turn-admission/enabled");
-                        const s = lstatSync(m);
-                        return s.isFile() && s.uid === process.getuid() && (s.mode & 0o777) === 0o600;
-                      } catch { return false; }
-                    })(),
-                    dryRun, log };
+  const bridgeDirectory = join(HOME, "Documents/MultiTool/HomeChats/Bridge");
+  mkdirSync(bridgeDirectory, { recursive: true, mode: 0o755 });
+  const ctx = { paths, cliCall: cli, client: input?.client,
+                directory: input?.directory || join(HOME, "Documents/MultiTool/HomeChats"),
+                bridgeDirectory, sessionDirectory: sessionDirectoryInDb,
+                taskIds: Object.freeze([...taskIds]), dryRun, log };
   let busy = false;
   let active = null;
   let disposed = false;

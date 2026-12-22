@@ -15,7 +15,7 @@ class Stage33C(unittest.TestCase):
         self.assertNotIn('shell=True',src)
         self.assertNotIn('StrictHostKeyChecking=no',src)
     def test_target_validation(self):
-        for target in ('root@REDACTED_IPv4', 'bridge-host.example', 'bridge_user@host'):
+        for target in ('root@db.example.org', 'bridge-host.example', 'bridge_user@host'):
             self.assertEqual(t.validate_target(target),target)
         for target in ('', '-p 2222 user@host', 'foo;rm -rf /', 'root@host\nssh-other', '../bad', 'user@@host', 'a'*260):
             with self.assertRaises(t.Stop):t.validate_target(target)

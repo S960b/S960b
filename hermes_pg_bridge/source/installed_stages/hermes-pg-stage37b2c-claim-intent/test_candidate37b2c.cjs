@@ -19,12 +19,12 @@ const sandbox={
  listAll:async()=>[{task_id:tid,lifecycle:'active'}],
  latestPending:()=>({seq:1,message_id:mid}),
  dispatch:async()=>{sdk++;claim++;return false},
- MAX_DISPATCH_PER_TICK:10,
+ checkScope:()=>{},loadPublic:()=>({}),verifiedMessage:(_,d,m)=>m,isOwnerRevoked57:()=>false,join:()=>"fake",MAX_DISPATCH_PER_TICK:10,
 };
 vm.createContext(sandbox);
 vm.runInContext(tick+'\nglobalThis.testRunTick=runTick;',sandbox,{timeout:1000});
-const ctx={paths:{},log:s=>log.push(s),dryRun:false,
- cliCall:async(req)=>{if(req.op==='view')return {seq:1,history:[]};if(req.op==='read'){read++;return {task_id:tid,seq:1,message_id:mid,from:'chatgpt',to:'mt',kind:'task',body:'hello'};}throw Error('unexpected call: '+req.op)}};
+const ctx={taskIds:[tid],paths:{dir:"fake"},log:s=>log.push(s),dryRun:false,
+ cliCall:async(req)=>{if(req.op==='view')return {task_id:tid,seq:1,history:[]};if(req.op==='read'){read++;return {task_id:tid,seq:1,returned:false,message_id:mid,from:'chatgpt',to:'mt',kind:'task',body:'hello'};}throw Error('unexpected call: '+req.op)}};
 async function main(){
  let out=await sandbox.testRunTick(ctx);
  assert.equal(sdk,0);assert.equal(claim,0);assert.equal(read,0);

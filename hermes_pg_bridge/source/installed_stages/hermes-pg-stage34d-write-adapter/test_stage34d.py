@@ -107,18 +107,23 @@ class Tests(unittest.TestCase):
 
     def test_append_enforces_optimistic_version(self):
         fake=Agent({'ag_view_managed_dialog':[{'task_id':TID,'state':'active',
-             'next_actor':'agent','version':1}],
-             'ag_send_managed_report':[{'seq':2,'created':True,'version':2}]})
-        with patch.object(cli,'guarded_body',return_value='hello'):
+             'next_actor':'agent','version':1,'last_seq':1,'messages':[{
+                'seq':1,'sender':'chatgpt','recipient':'agent','kind':'task','returned':False,
+                'message_id':'inbound'}]}],
+             'ag_send_bound_managed_report':[{'task_id':TID,'message_id':MID,'sender':'agent',
+                'recipient':'chatgpt','returned':False,'seq':2,'created':True,'version':2}],
+             'ag_ack_managed_message':[True]})
+        with patch.object(cli,'guarded_body',return_value='hello'), patch.object(
+                cli,'_f07_reservation',return_value=(1,78,TOKEN)):
             r=cli.dispatch(args('append',body_file='/home/kali/answer.txt'),fake,write_allowed=True)
         self.assertEqual(r['seq'],2)
-        self.assertEqual(len(fake.calls),2)
-        self.assertIn('ag_send_managed_report',fake.calls[-1][0])
-        self.assertEqual(fake.calls[-1][1],(TID,MID,'hello',1))
+        self.assertEqual(len(fake.calls),3)
+        self.assertIn('ag_send_bound_managed_report',fake.calls[1][0])
+        self.assertEqual(fake.calls[1][1],(TID,MID,'hello',1,1,78,TOKEN,cli.CONSUMER))
 
     def test_append_stale_head_does_not_send(self):
         fake=Agent({'ag_view_managed_dialog':[{'task_id':TID,'state':'active',
-             'next_actor':'agent','version':2}]})
+             'next_actor':'agent','version':2,'last_seq':1}]})
         with patch.object(cli,'guarded_body',return_value='hello'):
             with self.assertRaisesRegex(cli.Denied,'stale_head'):
                 cli.dispatch(args('append',body_file='/home/kali/answer.txt'),fake,write_allowed=True)

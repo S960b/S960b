@@ -54,18 +54,15 @@ def registered(cg,tid):
     return detail
 
 def permitted(kind,tid=None):
-    """No permit shipped in Stage35A. Future explicit authorization can issue, pin and expire it.
-
-    Deliberately requires an exact active config SHA and one task allowlist;
-    handcrafting a file is NOT a supported activation method.
-    """
+    """Require either the named scope or an explicit open permit."""
     if not private_regular(PERMIT,owner=os.geteuid()):return False
     try:
         p=json.loads(PERMIT.read_text(encoding='utf8'))
         if set(p)!={'version','expires_unix','config_sha256','task_ids','allow_create','static_tunnel_verified'}:return False
-        if p['version']!=1 or p['static_tunnel_verified'] is not True:return False
-        if type(p['expires_unix']) is not int or not time.time()<p['expires_unix']<=time.time()+86400:return False
+        if type(p['version']) is not int or p['version']!=1 or p['static_tunnel_verified'] is not True:return False
+        if type(p['expires_unix']) is not int or not time.time()<p['expires_unix']<=time.time()+3660:return False
         if not isinstance(p['task_ids'],list) or len(p['task_ids'])>1:return False
+        if type(p['allow_create']) is not bool or p['allow_create'] != (not p['task_ids']):return False
         if any(not isinstance(x,str) or not TASK.fullmatch(x) or x==CANARY for x in p['task_ids']):return False
         cfg=Path('/home/kali/.config/gigatool/opencode.json')
         if cfg.is_symlink() or not cfg.is_file():return False
@@ -134,25 +131,18 @@ def send(tid,mid,body,expected_version):
     task_id(tid);message_id(mid);version(expected_version)
     need(isinstance(body,str) and 1<=len(body.encode('utf8'))<=32768,'invalid_task_body')
     need(permitted('send',tid),'managed_send_not_armed')
-    cg=cg_db();registered(cg,tid)
-    # Align a stale caller version with the dialogue's current version. The DB
-    # function still enforces the turn, policy and message-id rules, so this only
-    # stops an outdated status read from turning into an opaque failure.
+    cg=cg_db()
+    # Read once. Preserve the caller's CAS version, including on exact retries.
+    # reserve() recognizes a previously journaled id before checking a new head.
     try:
-        detail=cg._one("SELECT bridge.cg_managed_detail(%s) AS result",(tid,))
-        current=detail.get('version') if isinstance(detail,dict) else None
-        if type(current) is int and current!=expected_version:
-            expected_version=current
-    except Exception:
-        pass
-    # Sign only caller input.
-    try:
-        return submit(cg,tid,mid,body,expected_version,load_reservation(tid))
+        head=registered(cg,tid)
+        return submit(cg,tid,mid,body,expected_version,load_reservation(tid),head=head)
     except Invalid:
         raise
     except Exception as exc:
         text=str(exc)
         for needle,code in (('head counters','version_conflict'),
+                            ('wire size','invalid_task_body'),
                             ('counter regression','reservation_out_of_order'),
                             ('message conflict','message_conflict'),
                             ('not registered','dialog_not_registered'),

@@ -5,6 +5,7 @@ agent CLI. Writes one admission record per new dialogue, bound to the exact
 first message that the receiver will later verify. Never enables dispatch,
 never sends a message, never touches the database directly.
 """
+import base64
 import fcntl
 import hashlib
 import json
@@ -96,7 +97,12 @@ def publish(path, data):
 def cli(*args):
     result = subprocess.run(CLI + list(args), env=ENV, cwd=str(HOME / 'bridge-pg-v2'),
                             capture_output=True, text=True, timeout=60)
-    need(result.returncode == 0, 'cli_failed')
+    if result.returncode:
+        try:
+            code = json.loads(result.stdout.strip().splitlines()[-1]).get('error')
+        except (ValueError, IndexError, AttributeError):
+            code = None
+        raise RuntimeError('bridge_database_unavailable' if code == 'bridge_database_unavailable' else 'cli_failed')
     lines = result.stdout.strip().splitlines()
     need(bool(lines), 'cli_empty')
     return json.loads(lines[-1])
@@ -171,15 +177,43 @@ def private_key():
     return key
 
 
-def verify_wire(public, tid, mid, wire):
+def verify_wire(public, tid, mid, wire, expected_seq):
+    need(type(wire) is str and len(wire.encode('utf8')) <= 32768, 'wire_size')
     header, body = wire.split('\n', 1)
-    parts = header.split(' ')
-    need(len(parts) == 4 and parts[0] == 'HPG1', 'wire_header')
-    seq, ver, signature = int(parts[1]), int(parts[2]), parts[3]
-    need(1 <= seq <= 2 ** 53 - 1 and 0 <= ver <= 2 ** 53 - 1, 'wire_counters')
-    raw_sig = __import__('base64').urlsafe_b64decode(signature + '=' * (-len(signature) % 4))
+    match = re.fullmatch(r'HPG1 ([1-9][0-9]{0,15}) (0|[1-9][0-9]{0,15}) ([A-Za-z0-9_-]{86})', header)
+    need(match, 'wire_header')
+    seq, ver, signature = int(match[1]), int(match[2]), match[3]
+    need(seq == expected_seq, 'wire_sequence')
+    raw_sig = base64.urlsafe_b64decode(signature + '==')
+    need(base64.urlsafe_b64encode(raw_sig).rstrip(b'=') == signature.encode(), 'wire_encoding')
     public.verify(raw_sig, payload(tid, mid, seq, ver, body))
     return body
+
+
+def first_task(page, task_id, public):
+    """The newest task is the admission subject. Never revive a returned task."""
+    items, last = page.get('messages'), page.get('seq')
+    need(page.get('task_id') == task_id and page.get('waiting_for') == 'mt'
+         and type(last) is int and last in (1, 2) and type(items) is list
+         and len(items) == last, 'not_first_message')
+    def task(row, seq, returned):
+        mid = row.get('message_id')
+        need(row.get('task_id') == task_id and type(row.get('seq')) is int
+             and row['seq'] == seq and row.get('from') == 'chatgpt' and row.get('to') == 'mt'
+             and row.get('kind') == 'task' and row.get('returned') is returned
+             and type(mid) is str and MESSAGE_ID.fullmatch(mid), 'first_message_shape')
+        return verify_wire(public, task_id, mid, row['body'], seq)
+
+    if last == 2:
+        prior = items[1]
+        if prior.get('from') == 'mt':
+            need(prior.get('task_id') == task_id and prior.get('seq') == 1
+                 and prior.get('to') == 'chatgpt' and prior.get('returned') is False,
+                 'mt_first_shape')
+        else:
+            task(prior, 1, True)
+            need(prior['message_id'] != items[0].get('message_id'), 'duplicate_message')
+    return items[0], task(items[0], last, False)
 
 
 def ensure_journal(tid, key):
@@ -207,36 +241,16 @@ def ensure_journal(tid, key):
     return False
 
 
-def admit(sid, epoch, public, key, task_id):
+def admit(sid, epoch, key, task_id, first, body):
+    # The slow CLI read runs outside the writer lock. Revalidate under lock.
     record_path = AUTH / (task_id + '.json')
     if record_path.exists():
         return 'present'
-    page = cli('peek', '--task-id', task_id, '--limit', '2')
-    messages = page.get('messages') or []
-    last = page.get('seq')
-    if last == 1:
-        need(len(messages) == 1, 'not_first_message')
-        first = messages[0]
-        need(first.get('seq') == 1 and first.get('from') == 'chatgpt'
-             and first.get('to') == 'mt' and first.get('kind') == 'task', 'first_message_shape')
-    elif last == 2:
-        # MT published seq=1; the first inbound ChatGPT message is seq=2.
-        need(len(messages) == 2, 'not_first_message')
-        prior, first = messages[1], messages[0]
-        need(prior.get('seq') == 1 and prior.get('from') == 'mt'
-             and prior.get('to') == 'chatgpt', 'mt_first_shape')
-        need(first.get('seq') == 2 and first.get('from') == 'chatgpt'
-             and first.get('to') == 'mt' and first.get('kind') == 'task', 'first_message_shape')
-    else:
-        need(False, 'not_first_message')
-    first_seq = first.get('seq')
-    mid = first.get('message_id')
-    need(type(mid) is str and MESSAGE_ID.fullmatch(mid), 'message_id')
-    full = cli('read', '--task-id', task_id, '--seq', str(first_seq), '--message-id', mid)
-    need(full.get('seq') == first_seq and full.get('message_id') == mid
-         and isinstance(full.get('body'), str), 'message_read')
-    body = verify_wire(public, task_id, mid, full['body'])
-    need(0 < len(body.encode('utf8')) <= 32768, 'body_size')
+    revoked = revocation()
+    need(not revoked['global'] and task_id not in revoked['tasks'], 'revoked')
+    need(keeper_session() == sid and json.loads(private_read(AUTH / 'policy.json', 2048))
+         == {'version': 1, 'epoch': epoch, 'session_id': sid}, 'policy_changed')
+    mid = first['message_id']
     created = ensure_journal(task_id, key)
     record = {'task_id': task_id, 'epoch': epoch, 'first_message_id': mid,
               'body_sha256': hashlib.sha256(body.encode('utf8')).hexdigest(), 'version': 0}
@@ -277,13 +291,22 @@ def main():
             if task_id in revoked['tasks']:
                 log('admit_revoked ' + task_id)
                 continue
+            if (AUTH / (task_id + '.json')).exists():
+                continue
+            try:
+                page = cli('peek', '--task-id', task_id, '--limit', '2')
+                first, body = first_task(page, task_id, public)
+            except Exception as exc:
+                log('admit_skip ' + (str(exc) if str(exc).isidentifier() else type(exc).__name__)
+                    + ' ' + task_id)
+                continue
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 log('admit_busy')
                 return 0
             try:
-                outcome = admit(sid, epoch, public, key, task_id)
+                outcome = admit(sid, epoch, key, task_id, first, body)
             except Exception as exc:
                 log('admit_skip ' + (str(exc) if str(exc).isidentifier() else type(exc).__name__)
                     + ' ' + task_id)
