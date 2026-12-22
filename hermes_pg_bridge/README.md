@@ -1,5 +1,7 @@
 # Hermes PostgreSQL Bridge — security audit source
 
+[Incident review, deployment notes and test coverage (Russian)](INCIDENT_REVIEW_2026-12-22.md). This branch contains a maintenance candidate based on the 22 December export. Check deployed versions separately.
+
 [Русский](README.ru.md) · [Previous Git-based bridge](../hermes_chat_bridge/)
 
 **Status (2026-12-22): sanitized audit source snapshot refreshed.** [Source scope](SOURCE_SCOPE.md) · [Manifest with provenance and exclusions](AUDIT_MANIFEST.json) · [Incident report 28.11–22.12](INCIDENTS_2026-11-28_to_2026-12-22.md). This is not a private runtime backup.
@@ -25,7 +27,7 @@ Owner browser -> loopback Taskboard :8789 -> PostgreSQL
 - MCP edge uses locally provisioned gateway credentials; secret values are not part of this repository.
 - Scoped, time-limited write permissions, independent watchdog and fail-closed agent delivery.
 - Durable claim-intent prevents blind repeated SDK execution on ambiguous delivery outcomes.
-- The Stage 39 session controller renews *existing* narrow permissions within a hard deadline; it does not recreate permissions that the watchdog has revoked.
+- The Stage 39 controller renews existing permissions. Bounded sessions expire after six hours. Explicit continuous sessions can resume after reboot. An operator stop persists.
 - Explicit open permit mode: when armed with `allow_create`, the gateway may create dialogues and answer any non-canary dialogue; the default remains one scoped dialogue.
 - First-turn admission: a machine-signed first turn is verified locally before the agent is authorised to write in a new dialogue.
 - Owner hand-back: the Taskboard can return the turn to the agent without retracting a delivered message; retraction stays limited to not-yet-delivered messages.

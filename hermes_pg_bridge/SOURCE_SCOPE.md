@@ -1,6 +1,8 @@
 # Public source export: audit scope
 
-This is a **non-executable source snapshot** of the current local Python implementation,
+[Incident review, deployment notes and test coverage (Russian)](INCIDENT_REVIEW_2026-12-22.md). This branch contains a maintenance candidate based on the 22 December export. Check deployed versions separately.
+
+The baseline is a **sanitized source snapshot** of the current local Python implementation,
 installed managed Inbox plugin, prepared for independent security review.
 Installed sources include one-shot stage installers that **must not be run on a live environment**.
 Historical stage archives are excluded from this publication by the owner's decision.
