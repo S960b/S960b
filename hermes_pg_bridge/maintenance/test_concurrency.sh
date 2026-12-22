@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 bin=/usr/lib/postgresql/17/bin
-venv=/home/kali/bridge-pg-v2/.venv/bin/python
+venv=${PSYCOPG_PYTHON:-/home/kali/bridge-pg-v2/.venv/bin/python}
 node=${NODE_BIN:-/home/kali/.hermes/node/bin/node}
 if [[ ! -x "$venv" ]]; then echo "missing venv python: $venv" >&2; exit 2; fi
 tmp=$(mktemp -d /tmp/pg-concurrency.XXXXXXXX)

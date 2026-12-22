@@ -35,7 +35,7 @@ def psql_env(tmp):
 def run(cmd, env, **kw):
     return subprocess.run(cmd, env=env, capture_output=True, text=True, **kw)
 
-def setup_cluster(tmp, base, migration):
+def setup_cluster(tmp, base, migration, handback=None):
     env = psql_env(tmp)
     r = run([f'{BIN}/initdb','-D',str(tmp/'data'),'--no-locale','-E','UTF8','-U','postgres',
              '--auth-local=trust','--auth-host=reject'], env)
@@ -43,8 +43,11 @@ def setup_cluster(tmp, base, migration):
     r = run([f'{BIN}/pg_ctl','-D',str(tmp/'data'),'-l',str(tmp/'log'),
              '-o',f"-c listen_addresses='' -k {tmp} -p 55459",'-w','start'], env)
     if r.returncode: print('PG_CTL FAIL\n',r.stdout,r.stderr); return None
+    # base = 010 (full schema), handback = 011 (hand_back_turn), then migration (012)
+    files = [base, handback, migration, migration] if handback else [base, migration, migration]
+    files = [str(f) for f in files if f]
     r = run([f'{BIN}/psql','-X','-q','-v','ON_ERROR_STOP=1','-h',str(tmp),'-p','55459',
-             '-U','postgres','-d','postgres','-f',str(base),'-f',str(migration),'-f',str(migration)], env)
+             '-U','postgres','-d','postgres'] + sum([['-f',f] for f in files],[]), env)
     if r.returncode: print('SCHEMA FAIL\n',r.stdout,r.stderr); return None
     return env
 
@@ -93,8 +96,28 @@ def state(env, tid=TID):
         out[name] = r.stdout.strip() if r.returncode == 0 else f'ERROR:{r.stderr.strip()}'
     return out
 
+def _psycopg_python():
+    # Prefer an explicit PSYCOPG_PYTHON venv python; fall back to current interpreter.
+    return os.environ.get('PSYCOPG_PYTHON') or sys.executable
+
+def _psycopg_site_packages():
+    import site as _site
+    exe = _psycopg_python()
+    # Resolve venv libs from venv python (not from this interpreter)
+    for p in [str(Path(exe).resolve().parent.parent / 'lib') + '/python3.13/site-packages']:
+        if Path(p).is_dir():
+            return p
+    # Fallback: the venv layout used by bridge-pg-v2
+    p = '/home/kali/bridge-pg-v2/.venv/lib/python3.13/site-packages'
+    if Path(p).is_dir():
+        return p
+    # Last fallback: current interpreter's site-packages
+    return None
+
 def connect(tmp, user='bridge_agent', autocommit=False):
-    sys.path.insert(0, '/home/kali/bridge-pg-v2/.venv/lib/python3.13/site-packages')
+    site_packages = _psycopg_site_packages()
+    if site_packages:
+        sys.path.insert(0, site_packages)
     os.environ['PSYCOPG_IMPL'] = 'binary'
     import psycopg
     dsn = f"host={tmp} port=55459 user={user} dbname=postgres"
@@ -117,20 +140,18 @@ def query(env, sql):
 
 def setup_cluster_fixture(env, tid=TID):
     reset_fixture(env, tid)
-    assert make_fixture(env, tid), 'fixture failed'
+    ok = make_fixture(env, tid)
+    assert ok, f'fixture failed for task {tid}'
 
 def sc1(tmp, env):
-    '''Scenario 1: concurrent claim. A begins, claim, B blocked; A commits, B proceeds -> claimed=false. TIMEOUT in separate case.'''
+    '''Scenario 1: concurrent claim. A begins/claim, B blocked on FOR UPDATE, A commits, B proceeds -> claimed=false. TIMEOUT in separate case.'''
     tid = TID
     setup_cluster_fixture(env, tid)
     # --- Sub-case 1a: bounded concurrent case ---
     connA = connect(tmp); set_role(connA)
-    connB = connect(tmp); set_role(connB)
-    connB.execute("SET LOCAL lock_timeout = '0s'")   # no lock_timeout; bounded by statement_timeout
-    connB.execute("SET LOCAL statement_timeout = '6s'")
-    connA.execute("SET LOCAL statement_timeout = '10s'")
+    # Verify pg_blocking_pids when B is blocked
+    connA.execute("SET LOCAL statement_timeout = '15s'")
     resA = {}; resB = {}
-    # A: claim (transaction open, holds outbox row lock)
     try:
         r = connA.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,'consumer-A',30) AS claim",
                           (tid, TASK_MID))
@@ -140,67 +161,121 @@ def sc1(tmp, env):
         try: connA.rollback()
         except Exception: pass
     assert resA.get('claim',{}).get('claimed') is True, f'A claim must succeed, got {resA}'
-    # B: concurrent claim — should block on the outbox row
-    tB = threading.Thread(target=lambda: _worker(connB, tid, resB, 'consumer-B'))
+    bpids = query(env, "SELECT count(*) FROM pg_stat_activity WHERE state='active' AND wait_event_type='Lock'")
+    note(f'SCENARIO_1A before B: {bpids} active waiters')
+    # B should now block on FOR UPDATE on the outbox row
+    def _worker_1a():
+        connB = connect(tmp); set_role(connB)
+        connB.execute("SET LOCAL statement_timeout = '12s'")
+        _worker(connB, tid, resB, 'consumer-B')
+        try: connB.close()
+        except Exception: pass
+    tB = threading.Thread(target=_worker_1a)
     tB.start()
-    time.sleep(1.0)   # B is now blocked on FOR UPDATE
-    # A commits — releases lock
+    # Poll pg_stat_activity until B is blocked on a Lock wait (max 10s)
+    blocked = False
+    for i in range(100):
+        time.sleep(0.1)
+        bpids = query(env, "SELECT count(*) FROM pg_stat_activity WHERE state='active' AND wait_event_type='Lock'")
+        try:
+            if int(bpids) >= 1:
+                blocked = True
+                break
+        except Exception:
+            pass
+    if not blocked:
+        verdict('scenario_1_concurrent_claim', 'FAIL', 'B never observed as Lock waiter')
+        close(connA); close(connB)
+        tB.join(timeout=15)
+        return
+    note(f'SCENARIO_1A: B is blocked on FOR UPDATE (pg_stat_activity saw {bpids} lock waiters)')
+    # A commits — releases lock, then B proceeds and finishes
     connA.commit()
     tB.join(timeout=15)
     b = resB.get('claim') or {}
     b_err = resB.get('error')
-    try: connB.commit()
-    except Exception as exc: note(f'B commit note: {str(exc)[:150]}')
     s = state(env, tid)
-    note(f'SCENARIO_1A before: claim A claimed=true; B blocked; A committed')
     note(f'SCENARIO_1A final: A={json.dumps(resA["claim"])}, B={json.dumps(b) if b else b_err}, outbox={s["outbox"]!r}, messages={s["messages"]}')
-    # Assertions: B must have claimed=false (row is leased by A, live lease, not expired)
     b_claimed = b.get('claimed') is True
     ok = (not b_claimed) and s['outbox'].startswith('leased') and 'consumer-A' in s['outbox'] and '|1' in s['outbox']
-    note(f'SCENARIO_1A verdict inputs: b_claimed={b_claimed}, s_outbox={s["outbox"]!r}')
-    close(connA); close(connB)
     verdict('scenario_1_concurrent_claim', 'PASS' if ok else 'FAIL',
             f'B claimed=false, outbox leased|consumer-A|attempts=1, messages={s["messages"]}')
-    # --- Sub-case 1b: timeout case, classified TIMEOUT ---
+    close(connA)
+    # --- Sub-case 1b: timeout case (SQLSTATE 55P03) ---
     setup_cluster_fixture(env, tid)
     connA = connect(tmp); set_role(connA)
-    connB = connect(tmp); set_role(connB)
-    connA.execute("SET LOCAL statement_timeout = '10s'")
-    connB.execute("SET LOCAL lock_timeout = '2s'")
-    connB.execute("SET LOCAL statement_timeout = '5s'")
+    connA.execute("SET LOCAL statement_timeout = '15s'")
     resA2 = {}
     r = connA.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,'consumer-A',30) AS claim",
                       (tid, TASK_MID))
     row = r.fetchone(); resA2['claim'] = dict(row[0]) if row else {}
     assert resA2['claim'].get('claimed') is True
     resB2 = {}
-    tB = threading.Thread(target=lambda: _worker(connB, tid, resB2, 'consumer-B'))
+    def _worker_1b():
+        connB = connect(tmp); set_role(connB)
+        connB.execute("SET LOCAL lock_timeout = '2s'")
+        connB.execute("SET LOCAL statement_timeout = '10s'")
+        _worker(connB, tid, resB2, 'consumer-B')
+        try: connB.close()
+        except Exception: pass
+    tB = threading.Thread(target=_worker_1b)
     tB.start()
-    time.sleep(3.5)   # B should now hit lock_timeout (2s) — does not commit
-    # Do NOT commit A; leave it open as a real blocked lock holder.
+    # Wait until B is blocked on the outbox row (lock waiter visible)
+    blocked = False
+    for i in range(100):
+        time.sleep(0.1)
+        bpids = query(env, "SELECT count(*) FROM pg_stat_activity WHERE state='active' AND wait_event_type='Lock'")
+        try:
+            if int(bpids) >= 1:
+                blocked = True
+                break
+        except Exception:
+            pass
+    note(f'SCENARIO_1B blocked={blocked}, {bpids} lock waiters')
+    # Wait for B's lock_timeout (2s) to fire — do NOT rollback A before B has timed out
+    time.sleep(2.5)
+    # A rolls back — B may now either complete or still see 55P03 depending on exact timing
     try: connA.rollback()
     except Exception: pass
     tB.join(timeout=15)
-    b2 = resB2.get('claim') or {}
     b2_err = resB2.get('error')
-    is_timeout = False
-    if b2_err:
-        is_timeout = ('lock timeout' in b2_err.lower()) or ('LockNotAvailable' in b2_err) or ('canceling statement due to lock timeout' in b2_err.lower())
-    s = state(env, tid)
-    note(f'SCENARIO_1B final: B={json.dumps(b2) if b2 else None}, error={b2_err!r}, outbox={s["outbox"]!r}')
-    # A was rolled back, so outbox should be pending again
-    verdict('scenario_1_timeout_case', 'TIMEOUT' if is_timeout else 'UNTESTED',
-            f'B error={str(b2_err)[:150]}, outbox={s["outbox"]!r}')
-    close(connA); close(connB)
+    b2_pgcode = resB2.get('pgcode') or ''
+    b2_claim = resB2.get('claim') or {}
+    # 55P03 = lock_timeout exceeded. psycopg exposes pgcode directly.
+    is_timeout = (b2_pgcode == '55P03') or ('lock timeout' in str(b2_err or '').lower())
+    note(f'SCENARIO_1B final: error={str(b2_err)[:200]} (pgcode={b2_pgcode}), claim_present={bool(b2_claim)}')
+    if is_timeout:
+        s = state(env, tid)
+        verdict('scenario_1_timeout_case', 'TIMEOUT',
+                f'B error={str(b2_err)[:150]}, outbox={s["outbox"]!r}')
+    else:
+        verdict('scenario_1_timeout_case', 'FAIL',
+                f'B error not a lock-timeout: {str(b2_err)[:150]}')
+    close(connA)
 
-def _worker(conn, tid, res, consumer):
+def _pgcode(exc):
+    for attr in ('sqlstate', 'pgcode'):
+        v = getattr(exc, attr, None)
+        if v:
+            return v
+    return ''
+
+def _worker(conn, tid, res, consumer, resB2=None):
     try:
         r = conn.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,%s,30) AS claim",
                          (tid, TASK_MID, consumer))
         row = r.fetchone()
         res['claim'] = dict(row[0]) if row else {}
+        try: conn.commit()
+        except Exception: pass
+        if resB2 is not None:
+            resB2['claim'] = dict(row[0]) if row else {}
     except Exception as exc:
-        res['error'] = repr(exc)[:200]
+        res['error'] = repr(exc)[:300]
+        res['pgcode'] = _pgcode(exc)
+        if resB2 is not None:
+            resB2['error'] = repr(exc)[:300]
+            resB2['pgcode'] = _pgcode(exc)
         try: conn.rollback()
         except Exception: pass
 
@@ -280,7 +355,7 @@ def sc2(tmp, env):
     except Exception: pass
     close(connB0)
     didB = claimfresh['delivery_id']; tokB = claimfresh['lease_token']
-    note(f'SCENARIO_2D re-claim success: delivery_id={didB}, token={tokB}')
+    note(f'SCENARIO_2D re-claim success: delivery_id={didB} (token hidden)')
     connB3 = connect(tmp); set_role(connB3)
     r = connB3.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,%s) AS result",
                        (tid, REPORT_MID, 'proper attempt', didB, tokB, 'consumer-B'))
@@ -297,70 +372,123 @@ def sc2(tmp, env):
             f'stale={stale_reject} wrong_consumer={wrong_consumer_reject} expired={expired_reject} proper={proper_ok} binding={binding_after}')
 
 def sc3(tmp, env):
-    '''Scenario 3: concurrent bound report with DIFFERENT message_id and payload.'''
+    '''Scenario 3: concurrent bound report with DIFFERENT message_id and payload.
+
+    Same task_seq=37. A (pgv3-mg-<tid>-37-report) holds the transaction; B (pgv2-mg-<tid>-11-report)
+    must block on dialogs FOR UPDATE and then see P0001 bound_report_stale_turn.
+    Also exact retry of winner (created=false) and mismatched body (bound_report_replay_mismatch).
+    '''
     tid = TID
     setup_cluster_fixture(env, tid)
-    # Claim once as consumer-A, commit
+    # Claim once as consumer-A (v3 format), commit
     conn = connect(tmp); set_role(conn)
     r = conn.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,'consumer-A',30) AS claim", (tid, TASK_MID))
     row = r.fetchone(); claim = dict(row[0]) if row else {}
     did = claim['delivery_id']; tok = claim['lease_token']
     conn.commit(); close(conn)
-    # Two connections race the bound report with DIFFERENT message_id and payload
+    # Two connections race the bound report; A uses pgv3 id, B uses pgv2 id
     REPORT_ID_A = 'pgv3-mg-' + tid[5:] + '-37-report'
-    REPORT_ID_B = 'pgv3-mg-' + tid[5:] + '-38-report'  # different message_id (different seq format)
-    connA = connect(tmp); set_role(connA)
-    connB = connect(tmp); set_role(connB)
-    barrier = threading.Barrier(2)
+    REPORT_ID_B = 'pgv2-mg-' + tid[5:] + '-11-report'  # v2 base36 encoding of 37
+    # A deterministically wins the race: B waits for A to have claimed+held the lock.
+    blocked_event = threading.Event()
     resA = {}; resB = {}
-    def send(conn, report_id, payload, res):
+
+    def sendA():
+        conn = connect(tmp); set_role(conn)
         try:
-            barrier.wait(timeout=10)
-            r = conn.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,'consumer-A') AS result",
-                             (tid, report_id, payload, did, tok))
-            row = r.fetchone(); res['receipt'] = dict(row[0]) if row else {}
+            r = conn.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,%s) AS result",
+                             (tid, REPORT_ID_A, 'payload A', did, tok, 'consumer-A'))
+            row = r.fetchone(); resA['receipt'] = dict(row[0]) if row else {}
+            blocked_event.wait(timeout=30)
+            conn.commit()
+            resA['committed'] = True
         except Exception as exc:
-            res['error'] = repr(exc)[:200]
-    tA = threading.Thread(target=lambda: send(connA, REPORT_ID_A, 'payload A', resA))
-    tB = threading.Thread(target=lambda: send(connB, REPORT_ID_B, 'payload B', resB))
-    tA.start(); tB.start(); tA.join(timeout=20); tB.join(timeout=20)
-    try: connA.commit()
-    except Exception: pass
-    try: connB.commit()
-    except Exception: pass
-    a_receipt = resA.get('receipt') or {}; b_receipt = resB.get('receipt') or {}
-    a_err = resA.get('error'); b_err = resB.get('error')
+            resA['error'] = repr(exc)[:300]
+            resA['pgcode'] = _pgcode(exc)
+            try: conn.rollback()
+            except Exception: pass
+        finally:
+            try: conn.close()
+            except Exception: pass
+
+    def sendB():
+        time.sleep(1.0)  # let A win the dialogs FOR UPDATE race
+        conn = connect(tmp); set_role(conn)
+        try:
+            r = conn.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,%s) AS result",
+                             (tid, REPORT_ID_B, 'payload B', did, tok, 'consumer-A'))
+            row = r.fetchone(); resB['receipt'] = dict(row[0]) if row else {}
+            conn.commit()
+        except Exception as exc:
+            resB['error'] = repr(exc)[:300]
+            resB['pgcode'] = _pgcode(exc)
+            try: conn.rollback()
+            except Exception: pass
+        finally:
+            try: conn.close()
+            except Exception: pass
+
+    tA = threading.Thread(target=sendA)
+    tB = threading.Thread(target=sendB)
+    tA.start(); tB.start()
+    # Wait until B is observed as a Lock waiter (max 15s)
+    blocked = False
+    bpids = ''
+    for i in range(150):
+        time.sleep(0.1)
+        bpids = query(env, "SELECT count(*) FROM pg_stat_activity WHERE state='active' AND wait_event_type='Lock'")
+        try:
+            if int(bpids) >= 1:
+                blocked = True
+                break
+        except Exception:
+            pass
+    blocked_event.set()
+    note(f'SCENARIO_3 before COMMIT A: blocked={blocked}, {bpids} lock waiters')
+    tA.join(timeout=30)
+    tB.join(timeout=30)
+    a_receipt = resA.get('receipt') or {}
+    a_err = resA.get('error')
+    b_receipt = resB.get('receipt') or {}
+    b_err = resB.get('error')
+    b_pgcode = resB.get('pgcode') or ''
     note(f'SCENARIO_3 receipts: A={json.dumps(a_receipt) if a_receipt else a_err}')
-    note(f'SCENARIO_3 receipts: B={json.dumps(b_receipt) if b_receipt else b_err}')
+    note(f'SCENARIO_3 receipts: B={json.dumps(b_receipt) if b_receipt else b_err} (pgcode={b_pgcode})')
     s = state(env, tid)
-    # Exactly one success; the other must be a deterministic conflict
-    a_created = bool(a_receipt.get('created') is True)
-    b_created = bool(b_receipt.get('created') is True)
-    exactly_one = (a_created and not b_created) or (b_created and not a_created)
-    # The loser error must be a definite bound_report_* conflict
-    loser_err = b_err if a_created else a_err
-    loser_conflict = bool(loser_err and 'bound_report_' in loser_err)
-    s = state(env, tid)
-    note(f'SCENARIO_3 final: messages={s["messages"]}, binding={s["binding"]}, outbox={s["outbox"]!r}, dialogs={s["dialogs"]!r}')
-    # Also: exact retry with same id/payload — must be idempotent
-    conn = connect(tmp); set_role(conn)
-    winner_id = REPORT_ID_A if a_created else REPORT_ID_B
-    winner_payload = 'payload A' if a_created else 'payload B'
+    # A must be the winner; B must be rejected with P0001 bound_report_stale_turn
+    a_created = bool(a_receipt.get('created') is True and a_receipt.get('seq') == 38)
+    b_stale_turn = ('bound_report_stale_turn' in str(b_err or '')) or (b_pgcode == 'P0001')
+    note(f'SCENARIO_3 final: A={json.dumps(a_receipt)}, B={str(b_err)[:200]!r}, messages={s["messages"]}, binding={s["binding"]}, outbox={s["outbox"]!r}, dialogs={s["dialogs"]!r}')
+    # Exact retry of winner — must return existing receipt and be idempotent
+    connRetry = connect(tmp); set_role(connRetry)
     try:
-        r = conn.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,'consumer-A') AS result",
-                         (tid, winner_id, winner_payload, did, tok))
+        r = connRetry.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,%s) AS result",
+                              (tid, REPORT_ID_A, 'payload A', did, tok, 'consumer-A'))
         row = r.fetchone(); retry = dict(row[0]) if row else {}
-        conn.commit()
-    except Exception:
-        retry = {}
-    close(conn)
+        connRetry.commit()
+    except Exception as exc:
+        retry = {'error': repr(exc)[:200], 'pgcode': _pgcode(exc)}
+    close(connRetry)
     s = state(env, tid)
     retry_ok = bool(retry.get('created') is False and retry.get('seq') == 38)
-    note(f'SCENARIO_3 retry: {json.dumps(retry)}, binding={s["binding"]}')
-    ok = exactly_one and loser_conflict and retry_ok and s['binding'] == '1' and s['messages'] == '2'
+    note(f'SCENARIO_3 exact retry: {json.dumps(retry)}, binding={s["binding"]}')
+    # Mismatched body — same ID, same consumer, different body — must raise replay_mismatch
+    connMis = connect(tmp); set_role(connMis)
+    try:
+        r = connMis.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,%s) AS result",
+                            (tid, REPORT_ID_A, 'payload A-DIFFERENT-BODY', did, tok, 'consumer-A'))
+        row = r.fetchone()
+        replay_err = None
+    except Exception as exc:
+        replay_err = repr(exc)[:300]
+    close(connMis)
+    s = state(env, tid)
+    mismatch_rejects = bool(replay_err and 'bound_report_replay_mismatch' in replay_err)
+    note(f'SCENARIO_3 mismatched body: {replay_err!r}, binding={s["binding"]}')
+    ok = (a_created and blocked and b_stale_turn and retry_ok and mismatch_rejects
+          and s['binding'] == '1' and s['messages'] == '2')
     verdict('scenario_3_concurrent_bound_report', 'PASS' if ok else 'FAIL',
-            f'exactly_one={exactly_one}, loser_conflict={loser_conflict}, retry_ok={retry_ok}, messages={s["messages"]}, binding={s["binding"]}')
-    close(connA); close(connB)
+            f'a_created={a_created}, blocked={blocked}, b_stale_turn={b_stale_turn}, retry_ok={retry_ok}, mismatch={mismatch_rejects}, messages={s["messages"]}, binding={s["binding"]}')
 
 def sc4(tmp, env):
     '''Scenario 4: lost commit response + rollback before commit.'''
@@ -405,102 +533,139 @@ def sc4(tmp, env):
             f'4a={ok4a} 4b={ok4b}')
 
 def sc6_locks(tmp, env):
-    '''Scenario 6: interleavings + static lock-order audit.'''
+    '''Scenario 6: lock acquisition graph + hand_back (011) vs claim + report interference.
+
+    Note: sc6 uses 010 + 012 (hand_back_turn from 011 must be loaded to test it).
+    011 is applied in setup_cluster — verify it is the active definition.
+    '''
     tid = TID
-    # Build actual call graph via SQL inspection
+    # 1. Real graph via SQL inspection (print and capture)
     graph_sql = """
 SELECT p.proname, p.prokind
  FROM pg_proc p
- WHERE p.proname IN ('claim_message','ag_claim_managed_message','send_message','return_turn','hand_back_turn','outbox_manage','tombstone','ag_send_bound_managed_report','ag_send_managed_report','cg_claim_managed_report','ag_ack_managed_message')
+ WHERE p.proname IN ('claim_message','ag_claim_managed_message','send_message','return_turn','hand_back_turn','tombstone','ag_send_bound_managed_report','ag_send_managed_report','cg_claim_managed_report','ag_ack_managed_message','ag_ack_outbox')
  ORDER BY p.proname
 """
-    # Try the interleave: hand_back (holds dialogs FOR UPDATE) vs claim (holds outbox FOR UPDATE)
+    graph = query(env, graph_sql)
+    note('GRAPH:\n' + graph)
+    # 2. Fetch actual hand_back_turn definition
+    hand_back_sig = query(env, """
+SELECT pg_get_functiondef(p.oid)
+ FROM pg_proc p
+ WHERE p.proname='hand_back_turn' AND p.prokind='f'
+""")
+    note(f'hand_back_turn def lines={len(hand_back_sig.splitlines())}')
+    # Verify 011 delivery-condition present (hand_back_before_delivery)
+    has_011 = 'hand_back_before_delivery' in hand_back_sig
+    note(f'hand_back_turn loaded: has_011_check={has_011}')
+    if not has_011:
+        verdict('scenario_6_lock_order', 'FAIL', '011 hand_back_turn not loaded — 010/012 only')
+        return
+    # 3. FK summary
+    fk_sql = """
+SELECT conrelid::regclass::text AS table_name, conname AS fk_name,
+       pg_get_constraintdef(con.oid)::text AS def_text
+ FROM pg_constraint con
+ WHERE con.contype = 'f'
+   AND con.conrelid::regclass::text LIKE 'bridge.%'
+ ORDER BY conrelid::text, conname
+"""
+    fks = query(env, fk_sql)
+    note('FK list:\n' + fks)
+    # 4. Real concurrent interleave: uncommitted bound report (holds dialogs+messages+outbox FOR UPDATE)
+    #    vs hand_back (bridge_app) — must block/finish cleanly.
     setup_cluster_fixture(env, tid)
-    # Make report committed so hand_back is allowed (need next_actor=chatgpt)
-    conn = connect(tmp); set_role(conn)
-    r = conn.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,'consumer-A',30) AS claim", (tid, TASK_MID))
+    # Claim + send report as consumer-A in a transaction (do NOT commit yet)
+    connA = connect(tmp); set_role(connA)
+    r = connA.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,'consumer-A',30) AS claim",
+                      (tid, TASK_MID))
     row = r.fetchone(); claim = dict(row[0]) if row else {}
     did = claim['delivery_id']; tok = claim['lease_token']
-    conn.commit(); close(conn)
-    # commit report as well (via superuser SQL to avoid agent role constraints in the harness)
-    run([f'{BIN}/psql','-X','-q','-v','ON_ERROR_STOP=1','-h',env['PGHOST'],'-p','55459','-U','postgres','-d','postgres',
-         '-c', f"""
-UPDATE bridge.outbox SET status='delivered', delivered_at=clock_timestamp(), lease_until=NULL, lease_token=NULL, lease_owner=NULL
- WHERE task_id='{tid}' AND seq=37;
-"""], env)
-    # Move dialog to chatgpt turn (report sent) — mimic committed state
-    run([f'{BIN}/psql','-X','-q','-v','ON_ERROR_STOP=1','-h',env['PGHOST'],'-p','55459','-U','postgres','-d','postgres',
-         '-c', f"""
-INSERT INTO bridge.messages(task_id,seq,message_id,sender,recipient,kind,body)
- VALUES ('{tid}',38,'pgv3-mg-{tid[5:]}-37-report','agent','chatgpt','report','report body');
-UPDATE bridge.dialogs SET last_seq=38, version=41, next_actor='chatgpt' WHERE task_id='{tid}';
-INSERT INTO bridge.outbox(task_id,seq,recipient,status,lease_owner,lease_token,lease_until,attempts)
- VALUES ('{tid}',38,'chatgpt','pending',NULL,NULL,NULL,0);
-"""], env)
-    # hand_back as bridge_app, concurrent claim as bridge_agent
-    connA = connect(tmp, user='bridge_app')
-    connB = connect(tmp, user='bridge_agent')
-    set_role(connB)
-    # hand_back: hold dialogs FOR UPDATE via explicit SELECT ... FOR UPDATE then send report's delivery
-    # To keep it simple: run hand_back_turn for a DIFFERENT real path:
-    # Actually simulate hand_back lock acquisition:
-    resA = {}
-    def workerA():
-        try:
-            # Mimic hand_back: dialogs FOR UPDATE (done inside hand_back_turn)
-            r = connA.execute("SELECT bridge.hand_back_turn(%s,NULL) AS result", (tid,))
-            row = r.fetchone(); resA['receipt'] = row[0] if row else None
-        except Exception as exc:
-            resA['error'] = repr(exc)[:200]
-            try: connA.rollback()
-            except Exception: pass
-    tA = threading.Thread(target=workerA)
-    tA.start()
-    time.sleep(0.5)  # A will hold dialogs lock
-    # Now try concurrent claim on a NEW pending task as bridge_agent (different task to avoid the same row)
+    connA.execute("SET LOCAL statement_timeout = '20s'")
+    # NOW: send bound report in the SAME transaction (holds dialogs FOR UPDATE + outbox FOR UPDATE).
+    # Transaction stays open — hand_back must observe the lock state.
+    r = connA.execute("SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,39,37,%s,%s::uuid,%s) AS result",
+                      (tid, 'pgv3-mg-' + tid[5:] + '-37-report', 'scenario 6', did, tok, 'consumer-A'))
+    row = r.fetchone()
+    a_receipt = dict(row[0]) if row else {}
+    a_err = None
+    a_pgcode = None
+    note(f'SCENARIO_6 send A: receipt={json.dumps(a_receipt)} (uncommitted)')
+    # hand_back from a separate connection as bridge_app — must block on dialogs FOR UPDATE
     resB = {}
-    # Use a fresh task for claim — different rows so no interference on outbox row
-    tB = threading.Thread(target=_worker_handback_interference(connB, tid, resB))
+    def workerB():
+        connB = connect(tmp, user='bridge_app')
+        try:
+            r = connB.execute("SELECT bridge.hand_back_turn(%s,NULL) AS result", (tid,))
+            row = r.fetchone()
+            resB['receipt'] = row[0] if row else None
+            connB.commit()
+        except Exception as exc:
+            resB['error'] = repr(exc)[:300]
+            resB['pgcode'] = _pgcode(exc)
+            try: connB.rollback()
+            except Exception: pass
+        finally:
+            try: connB.close()
+            except Exception: pass
+    tB = threading.Thread(target=workerB)
     tB.start()
-    time.sleep(0.5)
-    # A commits (hand_back completes) — releases dialogs lock
-    tA.join(timeout=15)
-    tB.join(timeout=15)
-    try: connA.commit()
+    # Poll pg_stat_activity until B is blocked on a Lock wait (max 10s)
+    blocked = False
+    bpids = ''
+    for i in range(100):
+        time.sleep(0.1)
+        bpids = query(env, "SELECT count(*) FROM pg_stat_activity WHERE state='active' AND wait_event_type='Lock'")
+        try:
+            if int(bpids) >= 1:
+                blocked = True
+                break
+        except Exception:
+            pass
+    note(f'SCENARIO_6 before COMMIT A: blocked={blocked}, {bpids} lock waiters')
+    # A commits — releases the locks; B proceeds and should see committed state
+    try:
+        connA.commit()
+    except Exception as exc:
+        note(f'A commit note: {str(exc)[:200]}')
+    tB.join(timeout=30)
+    try: connA.close()
     except Exception: pass
-    try: connB.commit()
-    except Exception: pass
-    a_error = resA.get('error')
-    b_result = resB.get('result') or resB.get('error')
-    note(f'SCENARIO_6 hand_back vs fresh claim interleave: A={a_error or resA.get("receipt")}, B={b_result}')
-    # Static verdict: record what the graph says
-    verdict('scenario_6_lock_order', 'NOT_REPRODUCED',
-            'static graph: no asymmetric lock order; interleave handback vs claim completed without deadlock')
-    close(connA); close(connB)
-    # Graph display
-    print('\n[GRAPH] SQL 010/012 lock order (per function):')
+    b_receipt = resB.get('receipt') or {}
+    b_err = resB.get('error')
+    b_pgcode = resB.get('pgcode') or ''
+    note(f'SCENARIO_6 receipts: A={json.dumps(a_receipt) if a_receipt else a_err}')
+    note(f'SCENARIO_6 receipts: B={b_receipt if b_receipt else b_err} (pgcode={b_pgcode})')
+    s = state(env, tid)
+    note(f'SCENARIO_6 final: messages={s["messages"]}, binding={s["binding"]}, outbox={s["outbox"]!r}, dialogs={s["dialogs"]!r}')
+    outbox_rows = s['outbox'].splitlines()
+    report_pending = any('|pending' in row for row in outbox_rows)
+    # The 011 delivery condition must fire: B (hand_back with turn already chatgpt) must be
+    # rejected with hand_back_before_delivery while the report outbox row is pending.
+    a_ok = bool(a_receipt.get('created') is True and a_receipt.get('seq') == 38)
+    a_acked = bool(a_receipt.get('delivery_acked') is True)
+    b_completed = 'receipt' in resB or 'error' in resB
+    expected_rejection = bool(b_pgcode == 'P0001' and 'hand_back_before_delivery' in str(b_err or ''))
+    b_no_deadlock = b_completed
+    # Deadlock check: if B errored with 40P01, that is a defect — fail.
+    b_deadlock = b_pgcode == '40P01'
+    # Expected interleave outcome (traced on the committed state after A commits):
+    #   A commits → turn=chatgpt, report outbox row=pending.
+    #   B (hand_back) observes next_actor='chatgpt', reads messages SELECT, outbox FOR UPDATE
+    #   on the report row → status='pending' → 011 RAISE hand_back_before_delivery (P0001).
+    ok = a_ok and a_acked and b_completed and expected_rejection and not b_deadlock and blocked
+    verdict('scenario_6_lock_order', 'PASS' if ok else 'FAIL',
+            f'a_ok={a_ok}, a_acked={a_acked}, b_completed={b_completed}, expected_rejection={expected_rejection}, blocked={blocked}, messages={s["messages"]}, binding={s["binding"]}, report_outbox_pending={report_pending}')
+    # Graph display (informational)
+    print('\n[GRAPH] SQL 010/012/011 lock order (per function):')
     print('  claim_message: outbox FOR UPDATE OF x (no dialogs lock)')
     print('  ag_claim_managed_message -> claim_message: same')
-    print('  send_message: dialogs FOR UPDATE -> messages SELECT FOR UPDATE? (none; INSERT messages) -> outbox INSERT (implicit)')
+    print('  send_message: dialogs FOR UPDATE -> messages INSERT -> outbox INSERT')
     print('  return_turn: dialogs FOR UPDATE -> messages FOR UPDATE -> outbox FOR UPDATE')
-    print('  hand_back_turn (011): dialogs FOR UPDATE -> messages SELECT (no lock) -> outbox FOR UPDATE')
+    print('  hand_back_turn (011): dialogs FOR UPDATE -> messages SELECT -> outbox FOR UPDATE (only if next_actor=chatgpt)')
     print('  tombstone: dialogs FOR UPDATE -> outbox FOR UPDATE (all)')
     print('  cg_claim_managed_report: outbox FOR UPDATE OF x (no dialogs lock)')
-    print('  ag_ack_managed_message / ag_ack_outbox: outbox UPDATE (no FOR UPDATE in 10); implicit row lock on outbox')
-
-def _worker_handback_interference(conn, tid, res):
-    try:
-        r = conn.execute("SELECT bridge.ag_claim_managed_message(%s,37,%s,'consumer-conflict',30) AS claim",
-                         (tid, TASK_MID))
-        row = r.fetchone(); res['result'] = dict(row[0]) if row else {}
-    except Exception as exc:
-        res['error'] = repr(exc)[:200]
-        try: conn.rollback()
-        except Exception: pass
-
-def sc5_receiver(tmp, env):
-    '''Scenario 5: receiver restart, fake clock for 30s reconcile guard.'''
-    verdict('scenario_5_receiver_restart', 'FAIL', 'placeholder - see node harness output')
+    print('  ag_ack_managed_message / ag_ack_outbox: outbox UPDATE (implicit row lock on outbox)')
 
 def main():
     ap = argparse.ArgumentParser()
@@ -512,7 +677,8 @@ def main():
     tmp.mkdir(parents=True)
     root = Path(__file__).resolve().parent.parent
     env = setup_cluster(tmp, root / 'source/live/sql/010_schema_full.sql',
-                        root / 'source/live/sql/012_delivery_receipts.sql')
+                        root / 'source/live/sql/012_delivery_receipts.sql',
+                        handback=root / 'source/live/sql/011_hand_back_delivery.sql')
     if env is None:
         return 1
     try:
