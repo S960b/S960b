@@ -210,7 +210,14 @@ def first_task(page, task_id, public):
             need(prior.get('task_id') == task_id and prior.get('seq') == 1
                  and prior.get('to') == 'chatgpt' and prior.get('returned') is False,
                  'mt_first_shape')
+        elif prior.get('from') == 'chatgpt' and prior.get('to') == 'mt' and prior.get('returned') is False:
+            # Two consecutive ChatGPT->agent tasks (seq 1, seq 2). Both must
+            # belong to THIS task_id, be unreturned tasks, and carry a valid
+            # wire signature for their own seq; the newer (seq 2) is admitted.
+            task(prior, 1, False)
+            need(prior['message_id'] != items[0].get('message_id'), 'duplicate_message')
         else:
+            # returned task at seq 1 must have a replacement (returned=False)
             task(prior, 1, True)
             need(prior['message_id'] != items[0].get('message_id'), 'duplicate_message')
     return items[0], task(items[0], last, False)

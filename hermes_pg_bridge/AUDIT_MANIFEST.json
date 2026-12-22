@@ -38,9 +38,9 @@
   {
    "path": "source/installed_stages/hermes-pg-registration/firstturn-admission/auto_admit.py",
    "source": "hermes-pg-registration/firstturn-admission/auto_admit.py",
-   "source_sha256": "c5bb21c54a8bbca6d4c78a3236838dcb3336d6b320d3f02540e7a26702feb26c",
-   "published_sha256": "c5bb21c54a8bbca6d4c78a3236838dcb3336d6b320d3f02540e7a26702feb26c",
-   "size": 12686,
+   "source_sha256": "2251d7ed659ee8da93a4fbc0dd0748619daa49b9b1ece2b758cb146e115c8b0b",
+   "published_sha256": "2251d7ed659ee8da93a4fbc0dd0748619daa49b9b1ece2b758cb146e115c8b0b",
+   "size": 13228,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "edbfbee6b24879dcae6d11ba9a56083653403c7a1d1fb532e44ce29c341e2ca7",
    "baseline_published_sha256": "edbfbee6b24879dcae6d11ba9a56083653403c7a1d1fb532e44ce29c341e2ca7",
@@ -89,8 +89,8 @@
   {
    "path": "source/installed_stages/hermes-pg-registration/gateway-maintenance-65r/gateway.sha256",
    "source": "hermes-pg-registration/gateway-maintenance-65r/gateway.sha256",
-   "source_sha256": "4f0ffaeca4e6557b842248577915e5ccc065f5a33a8d2e8d57a8d3242a19142b",
-   "published_sha256": "4f0ffaeca4e6557b842248577915e5ccc065f5a33a8d2e8d57a8d3242a19142b",
+   "source_sha256": "234d0459537ebc3e85050eee1fbd3f2b0f78bf83603de56d45a86f5270bbf77d",
+   "published_sha256": "234d0459537ebc3e85050eee1fbd3f2b0f78bf83603de56d45a86f5270bbf77d",
    "size": 149,
    "ipv4_replacements": 0
   },
@@ -316,9 +316,9 @@
   {
    "path": "source/installed_stages/hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py",
    "source": "hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py",
-   "source_sha256": "0c086ce94139e97fd8301116c427cab99c7b4369cdd0ac9ba5afac2187182378",
-   "published_sha256": "0c086ce94139e97fd8301116c427cab99c7b4369cdd0ac9ba5afac2187182378",
-   "size": 25657,
+   "source_sha256": "81a2c45eca9f5dbf00a0465ecc008231a89c2e614d28a756c7864e19f4d2cb38",
+   "published_sha256": "81a2c45eca9f5dbf00a0465ecc008231a89c2e614d28a756c7864e19f4d2cb38",
+   "size": 27290,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "60c9b8ec7195aa5c30cd6ab0abc4ca7bde45e8e6590ce18aee6987223f181440",
    "baseline_published_sha256": "60c9b8ec7195aa5c30cd6ab0abc4ca7bde45e8e6590ce18aee6987223f181440",
@@ -1532,7 +1532,7 @@
  ],
  "publication_blockers": [],
  "stage41c_reconciliation": "two identical Stage35B negative-test fixtures restored after source-and-archive byte equality and all previous manifest SHA validations",
- "updated_utc": "2026-12-22T00:00:00Z",
+ "updated_utc": "2026-12-22T14:30:00Z",
  "snapshot_refresh": {
   "refreshed_utc": "2026-12-22T00:00:00Z",
   "summary": "Live and installed sources refreshed to the current bridge state; incident report added as hermes_pg_bridge/INCIDENTS_2026-11-28_to_2026-12-22.md",

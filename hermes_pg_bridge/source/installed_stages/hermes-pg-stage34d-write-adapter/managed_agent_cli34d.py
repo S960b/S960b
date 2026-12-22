@@ -144,7 +144,20 @@ def report_ids(tid, seq):
         n, digit = divmod(n, 36)
         suffix = '0123456789abcdefghijklmnopqrstuvwxyz'[digit] + suffix
     stem = 'pgv2-mg-' + tid[5:] + '-'
-    return 'pgv3-mg-' + tid[5:] + '-' + str(seq) + '-report', stem + suffix + '-report'
+    return ('pgv3-mg-' + tid[5:] + '-' + str(seq) + '-report',
+            stem + suffix + '-report')
+
+
+def legacy_report_id(tid, seq):
+    # Legacy base36 id (format 2). Only accepted for reservations that were
+    # bound to it earlier; never generated for a new reservation.
+    return report_ids(tid, seq)[1]
+
+
+def _legacy_collides(tid, seq, mid):
+    # base36(seq) can collide with a decimal id of another seq (e.g. seq 37 ->
+    # '-11-report' == seq 11 decimal). Refuse an ambiguous legacy id.
+    return mid == legacy_report_id(tid, seq)
 
 
 class MissingReservation(ValueError):
@@ -223,18 +236,44 @@ def stage39_scope(op=None,task_id=None):
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,Denied):
         return False
 
+def _scope_outcome(op, task_id):
+    """Call stage39_scope and classify: True (allowed), False (real deny) or
+    raises-DB (database_failure -> deny must not mask DB unavailable)."""
+    try:
+        return stage39_scope(op, task_id) is not False
+    except Exception as exc:
+        if database_failure(exc):
+            raise Denied('bridge_database_unavailable') from None
+        raise
+
 def run_authorized(op, task_id, operation):
     if task_id == LEGACY:
-        need(stage39_scope(op,task_id) is not False,'stage34d_writes_not_armed')
+        try:
+            allowed = stage39_scope(op, task_id)
+        except Exception as exc:
+            if database_failure(exc):
+                raise Denied('bridge_database_unavailable') from None
+            raise
+        need(allowed is not False, 'stage34d_writes_not_armed')
         return operation()
     try:
-        with new_dialogue_write(op,task_id,lambda action, _: stage39_scope(action,task_id)):
+        with new_dialogue_write(op, task_id,
+                lambda action, _: stage39_scope(action, task_id)):
             return operation()
     except AdmissionDenied as exc:
-        if stage39_scope('authorize', task_id) is False:
-            raise Denied('stage34d_writes_not_armed') from None
-        if isinstance(exc.__cause__, BlockingIOError) or exc.args == ('stage39_revoke_lock_busy',):
+        cause = exc.__cause__
+        if isinstance(cause, BlockingIOError) or exc.args == ('stage39_revoke_lock_busy',):
             raise Denied('admission_busy') from None
+        if database_failure(cause):
+            raise Denied('bridge_database_unavailable') from None
+        try:
+            allowed = stage39_scope('authorize', task_id)
+        except Exception as inner:
+            if database_failure(inner):
+                raise Denied('bridge_database_unavailable') from None
+            raise
+        if allowed is False:
+            raise Denied('stage34d_writes_not_armed') from None
         raise Denied('dialogue_admission_unavailable') from None
 
 def identity(a):
@@ -297,8 +336,6 @@ def _f07_reservation(tid, mid, seq, path=None, *, source_id=None):
     if type(seq) is not int or not 1 <= seq <= 9007199254740990 or not TASK.fullmatch(tid):
         raise ValueError('bound_reservation_invalid')
     current, legacy = report_ids(tid, seq)
-    if mid not in (current, legacy):
-        raise ValueError('bound_report_id_mismatch')
     if tid not in value['inflight']:
         raise MissingReservation('bound_reservation_missing')
     r = value['inflight'][tid]
@@ -306,7 +343,12 @@ def _f07_reservation(tid, mid, seq, path=None, *, source_id=None):
             r.get('phase') != 'prompt_attempted' or not r.get('message_id')
             or r.get('message_id') != source_id):
         raise ValueError('bound_reservation_mismatch')
-    if mid != r.get('report_id', legacy):
+    bound = r.get('report_id')
+    # Compatibility: a reservation records exactly the id it was created with.
+    # New reservations use the unique pgv3 id; an old one may carry the legacy
+    # base36 id. Accept only the recorded id; never accept the other form.
+    accepted = bound if bound else legacy
+    if mid != accepted or mid not in (current, legacy):
         raise ValueError('bound_report_id_mismatch')
     did=r.get('delivery_id')
     tok=r.get('lease_token')
