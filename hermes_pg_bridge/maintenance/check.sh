@@ -17,6 +17,10 @@ for js in "$receiver"/*.mjs source/live/bridge_pg/static/*.js; do "$node" --chec
 "$node" "$receiver/test_intent37b2c.mjs"
 "$node" "$receiver/test_candidate37b2c.cjs" source/runtime_plugins/plugin_1.mjs
 "$node" --test maintenance/test_receiver.mjs
+"$node" --test maintenance/test_receiver_concurrency.mjs
 for f in "$stages"/hermes-pg-stage39-*/*.sh maintenance/*.sh; do bash -n "$f"; done
 (cd "$stages"/hermes-pg-stage39-* && sha256sum --strict -c SHA256SUMS)
+if [[ -x "${PSYCOPG_PYTHON:-/home/kali/bridge-pg-v2/.venv/bin/python}" ]]; then
+  bash maintenance/test_concurrency.sh
+fi
 echo BRIDGE_OFFLINE_OK

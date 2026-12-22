@@ -19,3 +19,7 @@ unset PGHOST PGHOSTADDR PGPORT PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSWORD PGPA
 "$bin/pg_ctl" -D "$tmp/data" -l "$tmp/log" -o "-c listen_addresses='' -k $tmp -p 55439" -w start
 "$bin/psql" -X -q -v ON_ERROR_STOP=1 -h "$tmp" -p 55439 -U postgres -d postgres \
   -f "$base" -f "$migration" -f "$migration" -f test_delivery.sql -f test_delivery_invariants.sql
+# The concurrency harness spins its own ephemeral cluster (separate tmp dir,
+# port 55459), so it is safe to run after this runner has already committed
+# a clean DELIVERY_TESTS_OK from the delivery suite.
+bash "$(pwd)/test_concurrency.sh"
