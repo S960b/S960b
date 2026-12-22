@@ -56,11 +56,29 @@ class Delivery(unittest.TestCase):
         self.assertEqual(self.first(self.task(2), {'task_id':TID, 'seq':1, 'from':'mt',
                          'to':'chatgpt','returned':False})[1], 'Данные t2')
 
-    def test_unresolved_pair_does_not_admit(self):
-        with self.assertRaises(RuntimeError):
-            self.first(self.task(2), self.task(1))
+    def test_two_consecutive_chatgpt_tasks_admit_latest(self):
+        # Incident #15: two ChatGPT->agent tasks (seq 1, seq 2) are both valid and
+        # the newer (seq 2) is admitted; admission is bound to the latest message.
+        row, body = self.first(self.task(2), self.task(1))
+        self.assertEqual(row['seq'], 2)
+        self.assertEqual(row['message_id'], 't2')
+        self.assertEqual(body, 'Данные t2')
+
+    def test_returned_only_without_replacement_does_not_admit(self):
         with self.assertRaises(RuntimeError):
             self.first(self.task(1, True))
+
+    def test_invalid_signature_does_not_admit(self):
+        row = self.task(2)
+        row['body'] = row['body'][:-1] + ('A' if row['body'][-1] != 'A' else 'B')
+        with self.assertRaises(Exception):
+            self.first(row, self.task(1))
+
+    def test_malformed_sequence_does_not_admit(self):
+        with self.assertRaises(RuntimeError):
+            self.first(self.task(2), dict(self.task(1), seq=3))
+        with self.assertRaises(Exception):
+            self.first(self.task(2), dict(self.task(1), message_id='t2'))
 
     def test_wire_sequence_must_match(self):
         with self.assertRaisesRegex(RuntimeError, 'wire_sequence'):

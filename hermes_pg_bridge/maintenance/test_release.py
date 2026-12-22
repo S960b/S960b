@@ -28,6 +28,7 @@ class Release(unittest.TestCase):
             before = {'one':b'old', 'two':b'other'}
             for rel,data in before.items():
                 (r.HOME/rel).write_bytes(data)
+                (r.HOME/rel).chmod(0o600)
             def stop():
                 raise RuntimeError('failed validation')
             with self.assertRaisesRegex(RuntimeError,'failed validation'):
@@ -38,6 +39,7 @@ class Release(unittest.TestCase):
     def test_no_overwrite_on_drift(self):
         with tempfile.TemporaryDirectory() as root, patch.object(r,'HOME',Path(root)):
             (r.HOME/'one').write_bytes(b'changed')
+            (r.HOME/'one').chmod(0o600)
             with self.assertRaisesRegex(RuntimeError,'concurrent update'):
                 r.switch({'one':b'old'},{'one':b'new'},lambda:None)
             self.assertEqual((r.HOME/'one').read_bytes(),b'changed')
