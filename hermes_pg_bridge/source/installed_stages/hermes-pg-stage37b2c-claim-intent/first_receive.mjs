@@ -13,8 +13,8 @@ export function verifyFirstTurnScope(publicKey, taskId, message, state, prior = 
       if (prior?.task_id !== taskId || prior.seq !== 1)
         throw Error('new_dialogue_missing_prior');
       if (prior.from === 'chatgpt' && prior.to === 'mt' && prior.kind === 'task' &&
-          prior.returned === true && prior.message_id !== message.message_id) {
-        // Only a signed, withdrawn first task may precede its replacement.
+          typeof prior.returned === 'boolean' && prior.message_id !== message.message_id) {
+        // Both signed tasks must match this dialogue. Only seq 2 can be dispatched.
         openWire(publicKey, taskId, prior.message_id, 1, prior.body);
       } else if (prior.from !== 'mt' || prior.to !== 'chatgpt' || prior.returned !== false) {
         throw Error('new_dialogue_ambiguous_prior');

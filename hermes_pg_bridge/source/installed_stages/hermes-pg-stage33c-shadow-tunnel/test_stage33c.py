@@ -9,7 +9,7 @@ class Stage33C(unittest.TestCase):
     def test_shadow_forward_strict_host_key_and_no_shell(self):
         src=(ROOT/'ssh_shadow_runner.py').read_text()
         for token in ('StrictHostKeyChecking=yes','ExitOnForwardFailure=yes','IdentitiesOnly=yes',
-                      'ServerAliveInterval=20','ServerAliveCountMax=3','127.0.0.1:15433:127.0.0.1:5432',
+                      'ServerAliveInterval=15','ServerAliveCountMax=6','127.0.0.1:15433:127.0.0.1:5432',
                       "os.execv('/usr/bin/ssh', argv)"):
             self.assertIn(token,src)
         self.assertNotIn('shell=True',src)

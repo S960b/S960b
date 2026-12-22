@@ -137,6 +137,24 @@ def database_failure(exc):
     return False
 
 
+def report_failure(exc):
+    # Only propagate known database categories. AdapterError uses "from None".
+    if database_failure(exc):
+        return 'report_commit_unconfirmed_database_unavailable'
+    for _ in range(5):
+        if exc is None:
+            break
+        if getattr(exc, 'sqlstate', None) == 'P0001':
+            reason = getattr(getattr(exc, 'diag', None), 'message_primary', None)
+            if reason in ('version_conflict', 'bound_report_stale_turn'):
+                return 'version_conflict'
+            if reason in ('message_id_conflict', 'bound_report_replay_mismatch',
+                          'bound_report_claim_required','delivered_head_required'):
+                return reason
+        exc = exc.__cause__ or exc.__context__
+    return 'report_commit_unconfirmed'
+
+
 def report_ids(tid, seq):
     suffix = ''
     n = seq
@@ -451,6 +469,7 @@ def dispatch(a,agent,*,write_allowed=False):
             # Operator hand-back after a delivered agent report.
             need(source.get('sender') == 'agent' and source.get('recipient') == 'chatgpt'
                  and source.get('kind') == 'report', 'invalid_hand_back')
+        failure = 'report_commit_unconfirmed'
         try:
             if bound_reservation is None:
                 result = one(agent, 'SELECT bridge.ag_send_managed_report(%s,%s,%s,%s) AS result',
@@ -459,6 +478,7 @@ def dispatch(a,agent,*,write_allowed=False):
                 result = one(agent, 'SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,%s,%s,%s,%s::uuid,%s) AS result',
                              (tid, mid, body, version, *bound_reservation, CONSUMER))
         except Exception as exc:
+            failure = report_failure(exc)
             _bridge_diag58(exc, 'managed_agent_cli')
             result = None
         if exact_receipt(result):
@@ -468,6 +488,8 @@ def dispatch(a,agent,*,write_allowed=False):
             # read-only proof of the exact committed report, including body.
             try:
                 status=one(agent,'SELECT bridge.ag_managed_report_status(%s,%s) AS result',(tid,mid))
+                if isinstance(status,dict) and status.get('found') is False:
+                    raise Denied(failure)
                 need(isinstance(status,dict) and status.get('found') is True and
                      status.get('task_id')==tid and status.get('message_id')==mid and
                      status.get('sender')=='agent' and status.get('kind')=='report' and
@@ -485,6 +507,8 @@ def dispatch(a,agent,*,write_allowed=False):
                      row.get('message_id')==mid and row.get('sender')=='agent' and
                      row.get('recipient')=='chatgpt' and row.get('kind')=='report' and
                      row.get('returned') is False and row.get('body')==body,'report_commit_unconfirmed')
+            except Denied:
+                raise
             except Exception as exc:
                 if database_failure(exc):
                     raise Denied('report_commit_unconfirmed_database_unavailable') from None

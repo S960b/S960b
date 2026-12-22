@@ -55,7 +55,7 @@ def run() -> None:
     argv = ['/usr/bin/ssh','-N','-T','-i',str(KEY),
       '-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes',
       '-o','UserKnownHostsFile='+str(HOSTS),'-o','ExitOnForwardFailure=yes',
-      '-o','ServerAliveInterval=20','-o','ServerAliveCountMax=3',
+      '-o','ServerAliveInterval=15','-o','ServerAliveCountMax=6',
       '-o','ConnectTimeout=10',
       '-L','127.0.0.1:15433:127.0.0.1:5432',v]
     os.execv('/usr/bin/ssh', argv)

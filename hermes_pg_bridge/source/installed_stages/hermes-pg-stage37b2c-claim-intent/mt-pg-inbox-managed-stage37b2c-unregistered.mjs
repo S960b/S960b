@@ -286,6 +286,8 @@ function cli(request, timeoutMs = CLI_TIMEOUT_MS) {
   } else if (op === "read") {
     args = ["read", "--task-id", taskId,
             "--seq", String(request.seq), "--message-id", request.message_id];
+  } else if (op === "delivery") {
+    args = ["delivery", "--task-id", taskId, "--seq", String(request.seq)];
   } else if (op === "authorize") {
     args = ["authorize", "--task-id", taskId];
   } else if (op === "claim") {
@@ -658,6 +660,24 @@ async function reconcileAnsweredInflight(ctx, state, dialog) {
   if (!Number.isSafeInteger(reserved.delivery_id) || reserved.delivery_id <= 0 ||
       typeof reserved.lease_token !== "string" ||
       !/^[0-9a-fA-F-]{36}$/.test(reserved.lease_token)) {
+    // Only a legacy reservation may lack lease evidence. The task/report
+    // pair was verified above. Require a durable receipt for that task too.
+    if (!Object.hasOwn(reserved, "report_id") &&
+        (reserved.delivery_id == null || (Number.isSafeInteger(reserved.delivery_id) &&
+          reserved.delivery_id > 0)) && (reserved.lease_token == null ||
+          (typeof reserved.lease_token === "string" && /^[0-9a-fA-F-]{36}$/.test(reserved.lease_token)))) {
+      let receipt;
+      try {
+        receipt = await ctx.cliCall({op:"delivery", task_id:taskId, seq:reserved.seq});
+      } catch { return false; }
+      if (receipt?.status === "delivered" && Number.isSafeInteger(receipt.delivery_id) &&
+          receipt.delivery_id > 0 && (reserved.delivery_id == null ||
+          receipt.delivery_id === reserved.delivery_id)) {
+        commitConfirmedDelivery(ctx, state, taskId, reserved.seq, reserved.message_id);
+        ctx.log("managed_legacy_delivery_confirmed " + taskId);
+        return true;
+      }
+    }
     ctx.log("managed_inflight_missing_lease " + taskId);
     return false;
   }

@@ -1,6 +1,7 @@
 """Offline regression tests. No system profiles, network, installed state or SQL."""
 from pathlib import Path
 import hashlib
+from cryptography.exceptions import InvalidSignature
 import io
 import json
 import sys
@@ -71,14 +72,16 @@ class Delivery(unittest.TestCase):
     def test_invalid_signature_does_not_admit(self):
         row = self.task(2)
         row['body'] = row['body'][:-1] + ('A' if row['body'][-1] != 'A' else 'B')
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidSignature):
             self.first(row, self.task(1))
 
     def test_malformed_sequence_does_not_admit(self):
         with self.assertRaises(RuntimeError):
             self.first(self.task(2), dict(self.task(1), seq=3))
-        with self.assertRaises(Exception):
-            self.first(self.task(2), dict(self.task(1), message_id='t2'))
+        prior = dict(self.task(1), message_id='t2',
+                     body=sign_wire(self.key, TID, 't2', 1, 0, 'prior'))
+        with self.assertRaisesRegex(RuntimeError, 'duplicate_message'):
+            self.first(self.task(2), prior)
 
     def test_wire_sequence_must_match(self):
         with self.assertRaisesRegex(RuntimeError, 'wire_sequence'):
@@ -147,6 +150,34 @@ class Delivery(unittest.TestCase):
         except RuntimeError as err:
             self.assertTrue(cli.database_failure(err))
         self.assertFalse(cli.database_failure(RuntimeError('actor_database_unavailable')))
+
+    def test_append_race_and_disconnect(self):
+        mid = cli.report_ids(TID,37)[0]
+        args = SimpleNamespace(command='append',task_id=TID,kind='report',consumer=cli.CONSUMER,
+            message_id=mid,head=cli.read.version_token(TID,38),body_file='fake')
+        page = dict(self.head,last_seq=37,next_actor='agent',messages=[dict(seq=37,message_id='t37',
+                    sender='chatgpt',recipient='agent',kind='task',returned=False)])
+        for reason,expected in [('bound_report_stale_turn','version_conflict'),
+                                ('message_id_conflict','message_id_conflict'),
+                                ('unknown','report_commit_unconfirmed'),
+                                (None,'report_commit_unconfirmed_database_unavailable')]:
+            err = RuntimeError()
+            err.sqlstate = 'P0001'
+            err.diag = SimpleNamespace(message_primary=reason)
+            try:
+                try:
+                    raise err if reason else ConnectionRefusedError()
+                except Exception:
+                    raise RuntimeError('actor_database_unavailable') from None
+            except RuntimeError as wrapped:
+                db=Mock()
+                db._one.side_effect=[page,wrapped,{'found':False}]
+            with patch.object(cli,'_bridge_diag58'), patch.object(cli,'guarded_body',return_value='payload'), \
+                 patch.object(cli,'_f07_reservation',return_value=(37,4,TOKEN)):
+                with self.assertRaisesRegex(cli.Denied,'^'+expected+'$'):
+                    cli.dispatch(args,db,write_allowed=True)
+                self.assertEqual(db._one.call_count,3)
+                self.assertIn('report_status',db._one.call_args.args[0])
 
     def test_report_recovery(self):
         mid = cli.report_ids(TID,37)[0]

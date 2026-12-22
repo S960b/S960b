@@ -33,7 +33,9 @@ class Rules(unittest.TestCase):
         self.assertNotIn('armed.json',source)
     def test_systemd_not_enabled(self):
         self.assertNotIn('WantedBy=',s.UNIT_TEXT)
-        self.assertIn('Restart=on-failure',s.UNIT_TEXT)
+        self.assertIn('Restart=always',s.UNIT_TEXT)
+        self.assertIn('WatchdogSec=90',s.UNIT_TEXT)
+        self.assertIn('NotifyAccess=all',s.UNIT_TEXT)
         self.assertIn('UMask=0077',s.UNIT_TEXT)
         self.assertIn('ExecStart=/home/kali/hermes-pg-stage35jk-cutover',s.UNIT_TEXT)
     def test_known_original_pins(self):

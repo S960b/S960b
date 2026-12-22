@@ -31,7 +31,7 @@ Written by ChatGPT. Agent executes exact provided commands; no self-directed edi
 - Neither PostgreSQL writes nor seven-plugin edits nor old bridge code changes.
 - No installation overwrite, one-shot markers before service mutation.
 - Logs in installed private directory; **do not paste** raw logs or environment variables.
-- The 35C systemd unit retains `Restart=no` from 35G; new tunnel service has `Restart=on-failure` but is not enabled at boot. Longer-term persistence requires explicit follow-up after real remote plugin validation.
+- The 35C systemd unit retains `Restart=no` from 35G; the tunnel template specifies `Restart=always`, `NotifyAccess=all` and `WatchdogSec=90` but is not enabled at boot. Longer-term persistence requires explicit follow-up after real remote plugin validation.
 
 ## Success markers
 

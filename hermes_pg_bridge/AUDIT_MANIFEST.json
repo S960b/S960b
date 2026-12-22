@@ -138,7 +138,7 @@
    "path": "source/installed_stages/hermes-pg-stage33c-shadow-tunnel/ssh_shadow_runner.py",
    "source": "hermes-pg-stage33c-shadow-tunnel/ssh_shadow_runner.py",
    "source_sha256": "1365c12ae1e7f5c8d72a53b13eae7d67a5ac45b87bd13ebf2483ea35ff211b5b",
-   "published_sha256": "1365c12ae1e7f5c8d72a53b13eae7d67a5ac45b87bd13ebf2483ea35ff211b5b",
+   "published_sha256": "87f30a3a0da1669dcb71d7682595577672c68184538db879cac9fa8b8910d5c6",
    "size": 3026,
    "ipv4_replacements": 0
   },
@@ -146,7 +146,7 @@
    "path": "source/installed_stages/hermes-pg-stage33c-shadow-tunnel/test_stage33c.py",
    "source": "hermes-pg-stage33c-shadow-tunnel/test_stage33c.py",
    "source_sha256": "c0cc4fcc1a5261976390308679cb91be7c963130cd213c6958fd467711169167",
-   "published_sha256": "c0cc4fcc1a5261976390308679cb91be7c963130cd213c6958fd467711169167",
+   "published_sha256": "6f34950cda3da4887f83987f9b575747b4cbca520b5333c570065c4e5fca27e6",
    "size": 4201,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "2504e629c4dfe86b387007fccfffb25a61abf5ac4cfc8029e970a054e4cb9d9f",
@@ -317,8 +317,8 @@
    "path": "source/installed_stages/hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py",
    "source": "hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py",
    "source_sha256": "81a2c45eca9f5dbf00a0465ecc008231a89c2e614d28a756c7864e19f4d2cb38",
-   "published_sha256": "81a2c45eca9f5dbf00a0465ecc008231a89c2e614d28a756c7864e19f4d2cb38",
-   "size": 27290,
+   "published_sha256": "bba4af49371302eb1e97760b28ec04ef779760d3fe62d4defacfc883bd40e330",
+   "size": 28344,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "60c9b8ec7195aa5c30cd6ab0abc4ca7bde45e8e6590ce18aee6987223f181440",
    "baseline_published_sha256": "60c9b8ec7195aa5c30cd6ab0abc4ca7bde45e8e6590ce18aee6987223f181440",
@@ -567,8 +567,8 @@
    "path": "source/installed_stages/hermes-pg-stage35jk-cutover/README.md",
    "source": "hermes-pg-stage35jk-cutover/README.md",
    "source_sha256": "bea88a21c907e24d7e2f15d4bdb97e1288a4b11684aa031cc1a0ee5d399d59f3",
-   "published_sha256": "bea88a21c907e24d7e2f15d4bdb97e1288a4b11684aa031cc1a0ee5d399d59f3",
-   "size": 3188,
+   "published_sha256": "d126072a38c2beb6c4db8bfcbcd702b3b37c6ee1226de2202276684c3f9ed125",
+   "size": 3232,
    "ipv4_replacements": 0
   },
   {
@@ -583,16 +583,16 @@
    "path": "source/installed_stages/hermes-pg-stage35jk-cutover/stage35jk.py",
    "source": "hermes-pg-stage35jk-cutover/stage35jk.py",
    "source_sha256": "5644bfca0617de256de4fe31fbb04ab4543c0862c2c49e2f26e6f03f80875c0d",
-   "published_sha256": "5644bfca0617de256de4fe31fbb04ab4543c0862c2c49e2f26e6f03f80875c0d",
-   "size": 23201,
+   "published_sha256": "3a364f0ec5c273096cb7100fa2b9826bc864a8e844c79acef74b9d476ee23b5e",
+   "size": 23229,
    "ipv4_replacements": 0
   },
   {
    "path": "source/installed_stages/hermes-pg-stage35jk-cutover/test_stage35jk.py",
    "source": "hermes-pg-stage35jk-cutover/test_stage35jk.py",
    "source_sha256": "cda4e3f4a92d5b376395ddd763fe8ebf396cea95997497df94ecbd3d7ac84b23",
-   "published_sha256": "cda4e3f4a92d5b376395ddd763fe8ebf396cea95997497df94ecbd3d7ac84b23",
-   "size": 13462,
+   "published_sha256": "3ee90ddef7a7209b036f67f5121e7bd0dac370aa5a54018046cef8ae3804d006",
+   "size": 13564,
    "ipv4_replacements": 0
   },
   {
@@ -706,8 +706,8 @@
    "path": "source/installed_stages/hermes-pg-stage37b2c-claim-intent/first_receive.mjs",
    "source": "hermes-pg-stage37b2c-claim-intent/first_receive.mjs",
    "source_sha256": "d436cce26d7a2e8a5c4237e453b3b0ffa18aa0cb83808e6a37ce799a62c10ce1",
-   "published_sha256": "d436cce26d7a2e8a5c4237e453b3b0ffa18aa0cb83808e6a37ce799a62c10ce1",
-   "size": 1679,
+   "published_sha256": "494c6539cc9c5f7e3326ca787bb4d09e4a35627d740c9e5d4526daa2d4e255e0",
+   "size": 1700,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "f4438b4bc70439174d7d852151a4228453b6ff4f7bb335ec992fd105f17c2d16",
    "baseline_published_sha256": "f4438b4bc70439174d7d852151a4228453b6ff4f7bb335ec992fd105f17c2d16",
@@ -733,8 +733,8 @@
    "path": "source/installed_stages/hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs",
    "source": "hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs",
    "source_sha256": "d926651b90846ecd4c2c48951e90db86468435bc7cbd4c8b4cedd861904e6d14",
-   "published_sha256": "d926651b90846ecd4c2c48951e90db86468435bc7cbd4c8b4cedd861904e6d14",
-   "size": 43057,
+   "published_sha256": "5528bc2fad9c6cef8c79c5fe02a100fa66f5fc9b8ae6248a20acfa81f42d92c0",
+   "size": 44193,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "37228c5b23c2e12f258f8bacba530a506c5859cb3ae85e338daf221c914c9224",
    "baseline_published_sha256": "37228c5b23c2e12f258f8bacba530a506c5859cb3ae85e338daf221c914c9224",
@@ -881,7 +881,7 @@
    "path": "source/installed_stages/hermes-pg-stage39-operator-session/stage39.py",
    "source": "hermes-pg-stage39-operator-session/stage39.py",
    "source_sha256": "3ea02deb9e1e988c809dd6b1fa0b7dac3a029c1ed84038ee1457d5a9d5baee44",
-   "published_sha256": "3ea02deb9e1e988c809dd6b1fa0b7dac3a029c1ed84038ee1457d5a9d5baee44",
+   "published_sha256": "03f4936c941cf80ad0d5fa8ee5d1bff7ac693bee5e7b1d53d61915f34c31ee44",
    "size": 25183,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "bcebe78dca854e714df18929ebac1c0da5ac796f4c173e9ef2179c81494b3a0f",
@@ -1323,8 +1323,8 @@
    "path": "source/runtime_plugins/plugin_1.mjs",
    "source": "hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs",
    "source_sha256": "d926651b90846ecd4c2c48951e90db86468435bc7cbd4c8b4cedd861904e6d14",
-   "published_sha256": "d926651b90846ecd4c2c48951e90db86468435bc7cbd4c8b4cedd861904e6d14",
-   "size": 43057,
+   "published_sha256": "5528bc2fad9c6cef8c79c5fe02a100fa66f5fc9b8ae6248a20acfa81f42d92c0",
+   "size": 44193,
    "ipv4_replacements": 0,
    "baseline_source_sha256": "37228c5b23c2e12f258f8bacba530a506c5859cb3ae85e338daf221c914c9224",
    "baseline_published_sha256": "37228c5b23c2e12f258f8bacba530a506c5859cb3ae85e338daf221c914c9224",
@@ -1334,7 +1334,7 @@
    "path": "source/installed_stages/hermes-pg-stage35jk-cutover/SHA256SUMS",
    "source": "hermes-pg-stage35jk-cutover/SHA256SUMS",
    "source_sha256": "346fd6a3a9f2d75f9128107edf8b3e24c68dec668c56801bfbbefab375f51493",
-   "published_sha256": "346fd6a3a9f2d75f9128107edf8b3e24c68dec668c56801bfbbefab375f51493",
+   "published_sha256": "874e6e160519b35140483f618034ac96bd661a087780b5a1d76ab264f1efcc08",
    "ipv4_replacements": 0,
    "size": 609,
    "candidate": true
@@ -1343,7 +1343,7 @@
    "path": "source/installed_stages/hermes-pg-stage39-operator-session/SHA256SUMS",
    "source": "hermes-pg-stage39-operator-session/SHA256SUMS",
    "source_sha256": "b509a48cbd667656fb2f795597d1d2baaee639a099a3e3cc5d67c7f2fc938ffa",
-   "published_sha256": "b509a48cbd667656fb2f795597d1d2baaee639a099a3e3cc5d67c7f2fc938ffa",
+   "published_sha256": "1e470f0c2f8bea29b0d58b5fb4924f982b37d7cfcbc9813fac2c3e6af1aa768d",
    "ipv4_replacements": 0,
    "size": 942,
    "candidate": true
@@ -1542,6 +1542,7 @@
  "candidate": {
   "base": "736b109a594884964ef18f24619c84709b836934",
   "scope": "Reviewed source candidate. Installation requires separate verification. Original export metadata describes the baseline.",
-  "count": 158
+  "count": 158,
+  "incident_fixes_7_8_11_13_14_15": "Candidate for installation. source_sha256 identifies the original snapshot. published_sha256 identifies the proposed files."
  }
 }

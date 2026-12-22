@@ -63,8 +63,10 @@ After={SHADOW} network-online.target
 [Service]
 Type=simple
 ExecStart=/home/kali/hermes-pg-stage35jk-cutover/run_managed_tunnel.sh
-Restart=on-failure
+Restart=always
 RestartSec=5
+NotifyAccess=all
+WatchdogSec=90
 NoNewPrivileges=yes
 UMask=0077
 '''

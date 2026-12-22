@@ -38,7 +38,7 @@ LOCAL_STATE = HOME / '.local/state/mt-pg-inbox-managed-stage34e/state.json'
 INTENTS = HOME / '.local/state/mt-pg-inbox-managed-stage34e/claim-intents37b2c'
 TASK = 'task_b6c26aa18220412bafdbf32393f16568'
 CFG_SHA = '74fa959e6d22bed6d91846b157429c184fb6196e16732a80b4130f3005044107'
-CANDIDATE_SHA256 = 'd926651b90846ecd4c2c48951e90db86468435bc7cbd4c8b4cedd861904e6d14'
+CANDIDATE_SHA256 = '5528bc2fad9c6cef8c79c5fe02a100fa66f5fc9b8ae6248a20acfa81f42d92c0'
 WATCHDOG_SHA = 'b1e8e99cd7ed5746862ea6f721ddb124c71462625407cd81987f0413ac067604'
 GATE_BYTES = b'ALLOW_MANAGED_WRITES_AFTER_EXCLUSIVE_SDK_REVIEW\n'
 MAX_SESSION_SECONDS = 6 * 3600
@@ -196,7 +196,7 @@ def check_config():
     require(stat.S_ISDIR(_owner57_dir.st_mode) and _owner57_dir.st_uid==os.geteuid() and stat.S_IMODE(_owner57_dir.st_mode)==0o700, "OWNER_TURN57_STATE_UNSAFE")
     _owner57_dir = Path('/home/kali/.local/state/mt-pg-inbox-managed-stage34e/owner-turn57-requests').lstat()
     require(stat.S_ISDIR(_owner57_dir.st_mode) and _owner57_dir.st_uid==os.geteuid() and stat.S_IMODE(_owner57_dir.st_mode)==0o700, "OWNER_TURN57_STATE_UNSAFE")
-    require(digest(read_private(CANDIDATE.parent / 'first_receive.mjs', 250000)) == 'd436cce26d7a2e8a5c4237e453b3b0ffa18aa0cb83808e6a37ce799a62c10ce1', 'FIRST_RECEIVE_SOURCE_CHANGED')
+    require(digest(read_private(CANDIDATE.parent / 'first_receive.mjs', 250000)) == '494c6539cc9c5f7e3326ca787bb4d09e4a35627d740c9e5d4526daa2d4e255e0', 'FIRST_RECEIVE_SOURCE_CHANGED')
     require(digest(read_private(CANDIDATE.parent / 'signed_receive56.mjs', 250000)) == '85265a1e20ca0efad43ad8a7c827df178d058905e7561c086b50af67bc9644f9', 'SIGNED_HELPER_SOURCE_CHANGED')
     require(digest(read_private(CANDIDATE.parent / 'wire56.mjs', 250000)) == '8382681c811efd38efa9ac5fa4e9f51544f837e7ce7e57592ac640112f22dfbe', 'SIGNED_HELPER_SOURCE_CHANGED')
     require(digest(read_private(CANDIDATE.parent / 'intent37b2c.mjs', 250000)) == '338a92a6f6d94c4e062230db48b449610f2dedc2a969866783908aa2da5ece7f', 'SIGNED_HELPER_SOURCE_CHANGED')
