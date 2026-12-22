@@ -1,613 +1,726 @@
-# Hermes PostgreSQL Bridge — восстановление с нуля (инструкция для AI-агента)
+# Hermes PostgreSQL Bridge — восстановление, перенос и проверка (инструкция AI-агенту)
 
-Версия: 2026-11-28. Снимок источников: коммит 6d3af9d и новее (репозиторий S960b/S960b,
-каталог `hermes_pg_bridge/`). Документ самодостаточен: по нему мост поднимается «из пепла»
-на чистой машине Kali + отдельном сервере PostgreSQL.
+Редакция: **2026-12-22**. Основной источник: `S960b/S960b`, каталог `hermes_pg_bridge/`,
+ветка `bridge/incident-fixes-20261222`. Проверенная на момент редакции ревизия:
+`735ae024f4bbf7ad6c343037d03811a55cfa0c2b`. Перед восстановлением проверь
+новый HEAD ветки и связанные SHA: если код изменился, эта инструкция не заменяет
+проверку нового diff. Предыдущая инструкция от 2026-11-28 устарела.
 
-Ты — локальный агент (MultiTool / Hermes) с правами владельца `kali`. Работай по шагам,
-ничего не пропускай, после каждого шага проверяй результат указанной командой. Все секреты
-(пароли БД, ключи, tunnel-ключ) создаются локально и в Git не попадают.
+**Роль:** ты — уполномоченный локальный AI-агент на Kali под пользователем `kali`.
+Цель — поднять безопасный, проверяемый обмен ChatGPT ↔ PostgreSQL ↔ MultiTool.
+Не импровизируй с ключами, допуском, SQL-миграциями или живой очередью.
+Все команды ниже относятся к **новому пустому окружению**, если прямо не сказано иначе.
 
----
+**Режимы работы (не смешивать):**
 
-## 0. Что такое этот мост и кто что делает
+- **A. Полная утрата / чистая машина:** новая Kali, новый PostgreSQL 17, пустая БД
+  `bridge`. Восстанови схему из `010` и затем `012`, конфигурацию и ключи из
+  сохранённых приватных резервных копий либо создай новую идентичность.
+- **B. Ремонт действующего моста:** не запускать `010`, `012`, `08_restore_check.sh`
+  или скрипты первоначального cutover против рабочей БД и служб. Сначала
+  статус → проверка Git и локальных SHA → приватный backup → минимальная
+  адресная правка → offline-тесты → контролируемая активация → read-only проверка.
+- **C. Перенос со старой историей:** нужен независимый согласованный backup
+  данных PostgreSQL, секретов, signing identity, SQLite-журналов и локального
+  receiver state. Git содержит **только код и каркас**, а не историю. Одна лишь
+  копия репозитория не восстанавливает старые диалоги, токены или публичный tunnel ID.
 
-Три участника:
-
-- **ChatGPT** — через MCP-коннектор подключается к шлюзу и вызывает инструменты
-  (`managed_create`, `managed_send_task`, `managed_read`, ...). Пишет задачи, читает отчёты.
-- **Агент (ты)** — локальный MultiTool. Приёмник (плагин) забирает сообщения из PostgreSQL,
-  создаёт сессию чата, агент выполняет задачу и пишет отчёт через CLI.
-- **Владелец** — смотрит Taskboard на loopback, может передать ход агенту кнопкой.
-
-Поток сообщений:
-
-```
-ChatGPT --MCP--> шлюз 127.0.0.1:18777 --SQL--> PostgreSQL (удалённый сервер)
-                                                   |
-                              приёмник (плагин MT) каждые 30 с
-                                                   v
-                                       сессия MultiTool -> CLI append
-                                                   |
-                              outbox -> шлюз -> ChatGPT читает отчёт
-```
-
-Ключевые инварианты:
-
-1. Один диалог = одна строка в `bridge.dialogs`; сообщения нумеруются `seq` подряд.
-2. Писать может только тот, чей ход (`next_actor`); успешная запись переворачивает ход.
-3. `expected_version` защищает от конкурентной записи.
-4. Доставленное сообщение не отзывается. `return_turn` отменяет только ещё не доставленное;
-   `hand_back_turn` передаёт ход агенту и требует, чтобы последний отчёт был **delivered**.
-5. Права на запись — файловая пара gate+permit, выпускаемая keeper'ом и проверяемая watchdog'ом.
-6. Изменение файла, чей SHA запинен в `stage39.py`, без обновления пина = fail-closed за минуту.
+Никогда не выкладывай в Git/чат `.env`, `pgpass`, SQL data dump, ключи, пароли,
+`runtime.key`, содержимое `state.json`, `inbox.log`, `session.json`, `permit`,
+`claim-intents`, приватные URL, персональные данные и body задач. В отчётах
+используй только технические статусы и несекретные SHA.
 
 ---
 
-## 1. Предварительные требования
+## 0. Архитектура и неизменяемые правила
 
-**Машина агента (Kali, пользователь `kali`, без root-сервисов):**
-- Python 3.13 (системный) и venv `/home/kali/bridge-pg-v2/.venv`;
-- Node.js (для приёмника внутри MultiTool — поставляется приложением);
-- `ssh`, `openssl`, `psql` (клиент нужен только для проверок на DB-хосте);
-- MultiTool с поддержкой плагинов (`~/.config/gigatool/opencode.json`).
+Участники:
 
-**Сервер БД (Linux, PostgreSQL 17.x):**
-- PostgreSQL 17, доступ только по SSH (порт 5432 слушает 127.0.0.1);
-- отдельный пользователь SSH для форвардинга (ключ только для `-L`, без shell-задач);
-- база `bridge`, схема `bridge`.
+- **ChatGPT:** MCP `managed_create`, `managed_set_dispatch`, `managed_send_task`,
+  `managed_status`, `managed_read`, `managed_delivery_status` и служебные операции.
+- **PostgreSQL 17:** источник истины для `bridge.dialogs`, `bridge.messages`,
+  `bridge.outbox`, регистрации и binding отчётов.
+- **MultiTool (MT):** подписанный inbox-плагин принимает задачу, резервирует
+  доставку, вызывает SDK, агент пишет отчёт через `managed_agent_cli34d.py`.
+- **Владелец:** локальная Taskboard и штатное управление разрешениями.
 
-**Внешний транспорт для ChatGPT:**
-- защищённый туннель (в проде — клиент `hermes-secure-tunnel-canary`, бинарь и
-  control-plane ключ лежат вне Git: `~/.local/libexec/...` и `~/.config/hermes-secure-tunnel-canary/`);
-- либо собственный HTTPS-реверс-прокси к `127.0.0.1:18777`.
+```text
+ChatGPT -- HTTPS/MCP --> secure tunnel --> 127.0.0.1:18777/mcp
+                                             |
+                                        bridge PG API
+                                             |
+                           SSH 127.0.0.1:15433 --> DB:127.0.0.1:5432
+                                             |
+MultiTool inbox (tick 30 s) <-- PostgreSQL outbox / signed task
+         |
+    agent + CLI append --> SQL report + delivery ACK --> ChatGPT
+```
+
+Порты: `15433` — локальный SSH-forward к БД; `8789` — Taskboard (loopback);
+`18777` — локальный MCP gateway (`/ping`); `18778` — tunnel client (`/readyz`).
+Публичный tunnel-клиент, control-plane credential и URL не публикуются в репозитории.
+
+Обязательные инварианты:
+
+1. `task_id` и `seq` однозначно задают сообщение; `message_id` не переиспользуется.
+   `expected_version` защищает конкурентную запись; `version` и `seq` — не одно число.
+2. Ход контролирует `next_actor`. Источник истины о доставке — серверный
+   `outbox.status` и `delivery_id`, а не только локальный курсор.
+3. Сообщение, уже доставленное получателю, нельзя безусловно отзывать. Передача
+   хода владельцем допускается только после подтверждения отчёта как `delivered`.
+4. Для нового отчёта агент использует `pgv3-mg-<taskhex>-<task_seq_decimal>-report`.
+   Исторические `pgv2` допустимы только для прежних привязанных резервов.
+5. Тело, lease token, consumer, binding и версия проверяются SQL; повтор записи
+   после неопределённого результата **не означает** повторного запуска SDK.
+6. `gate` + `permit` выдаются и продлеваются keeper'ом; прямое создание этих
+   файлов вместо штатной сессии запрещено. Critical source pins по-прежнему
+   проверяются строго, advisory-манифест не заменяет контроль подлинности.
+7. Подтверждённое `cancelled` для `reserved` **до SDK** может снять локальный
+   резерв при точном `delivery_id` — **без ACK и продвижения seen**. Если уже
+   был `prompt_attempted` или исход неизвестен, запрещено «чистить и повторять».
+8. Гарантия обработки — не end-to-end exactly-once. После принятия резерва,
+   но до вызова SDK, возможна потеря работы при аварии. При uncertain outcome
+   необходима сверка, а не слепое повторное выполнение.
 
 ---
 
-## 2. Сервер БД: каркас схемы
+## 1. Источники и проверка комплекта
 
-### 2.1 Установка PostgreSQL
-
-```bash
-# на DB-хосте, от root
-apt-get update && apt-get install -y postgresql-17 postgresql-client-17
-# оставить только loopback
-grep -E '^listen_addresses' /etc/postgresql/17/main/postgresql.conf || \
-  echo "listen_addresses = '127.0.0.1'" >> /etc/postgresql/17/main/postgresql.conf
-systemctl restart postgresql
-```
-
-Firewall: порт 5432 наружу НЕ открывать. Доступ — только SSH-туннель.
-
-### 2.2 Роли и пустая база
+Получай файлы **из ветки выше**, а не из `main` и не из старого ноябрьского
+архива. На рабочей Kali не делай `git reset --hard` существующего checkout
+с чужими изменениями. Для восстановления используй отдельный чистый каталог.
 
 ```bash
-su - postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE bridge_owner NOLOGIN INHERIT;\""
-su - postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE bridge_app LOGIN INHERIT;\""
-su - postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE bridge_chatgpt LOGIN NOINHERIT;\""
-su - postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE bridge_agent LOGIN NOINHERIT;\""
-su - postgres -c "createdb -O postgres bridge"
+git clone --branch bridge/incident-fixes-20261222 --single-branch \
+  https://github.com/S960b/S960b.git /home/kali/S960b-bridge-recovery
+cd /home/kali/S960b-bridge-recovery/hermes_pg_bridge
+git rev-parse HEAD
+sha256sum --strict -c maintenance/SHA256SUMS
+python3 -IB maintenance/check_pins.py
+bash maintenance/check.sh
 ```
 
-Пароли задаются позже (шаг 3.4), их значения в Git и в чат не попадают.
+`AUDIT_MANIFEST.json` хранит соответствие source → repo path, исходные
+`source_sha256` и SHA опубликованного кандидата `published_sha256`.
+Для файлов, изменённых после исходного snapshot, ориентируйся на
+`published_sha256`; не путай его с первоначальным `source_sha256`.
 
-### 2.3 Восстановление схемы из репозитория
+По состоянию 2026-12-22 основные ожидаемые SHA256:
 
-В публичном репозитории лежит полный каркас без данных:
-`hermes_pg_bridge/source/live/sql/010_schema_full.sql` — 58 функций, 7 таблиц,
-1 последовательность, владельцы (`bridge_owner`) и финальные GRANT.
-
-```bash
-# скачать и применить
-psql -v ON_ERROR_STOP=1 -d bridge -f 010_schema_full.sql
-```
-
-Файл идемпотентен по ролям (блок `DO $roles$` создаёт их при отсутствии) и создаёт схему
-`bridge`, таблицы `dialogs`, `messages`, `outbox`, `managed_dialogs` и служебные, а также
-функции `create_dialog`, `send_message`, `claim_message`, `return_turn`, `hand_back_turn`,
-`cg_*`, `ag_*`, `tb_*`.
-
-### 2.4 Проверка восстановления
-
-В репозитории: `hermes_pg_bridge/source/live/deploy/08_restore_check.sh`.
-Скрипт поднимает одноразовую БД, применяет каркас и сверяет состав.
-
-```bash
-sh 08_restore_check.sh bridge_restore_check /path/to/010_schema_full.sql
-# ожидаемо: missing_functions=none, functions=58, tables=7, rights=true, RESTORE_CHECK_OK
-```
-
-Файлы `001_init.sql`, `002_compat.sql`, `003_hand_back.sql`, `011_hand_back_delivery.sql` —
-историческая эволюция схемы. Для чистого восстановления используется **только 010**.
-
-> Важно: 010 — снимок, снятый с работающей БД 2026-11-28. Если схема менялась позже,
-> переснимите каркас: `pg_dump -d bridge -n bridge --schema-only --no-publications
-> --no-subscriptions > 010_schema_full.sql` (плюс блок ролей из начала файла).
-
----
-
-## 3. Машина агента: раскладка файлов
-
-### 3.1 Что скачать из репозитория S960b/S960b
-
-Каталог `hermes_pg_bridge/source/` содержит ровно то, что работает. Соответствие путей:
-
-| В репозитории | Куда положить на Kali |
+| Компонент | SHA256 |
 |---|---|
-| `source/live/` (bridge_pg, sql, deploy, tests, tools, requirements*.txt) | `/home/kali/bridge-pg-v2/` |
+| Inbox receiver `mt-pg-inbox-managed-stage37b2c-unregistered.mjs` и `source/runtime_plugins/plugin_1.mjs` | `215d9f09bd93da368e7348b9ddba93e5c68251e9bf8484c7575513d26f45ed0b` |
+| `first_receive.mjs` | `494c6539cc9c5f7e3326ca787bb4d09e4a35627d740c9e5d4526daa2d4e255e0` |
+| `stage39.py` | `b145657aae339e3469473f4b8610e2b61938db6fc65670186ec788a9950e1ff1` |
+| `managed_agent_cli34d.py` | `bba4af49371302eb1e97760b28ec04ef779760d3fe62d4defacfc883bd40e330` |
+| `auto_admit.py` | `2251d7ed659ee8da93a4fbc0dd0748619daa49b9b1ece2b758cb146e115c8b0b` |
+| `012_delivery_receipts.sql` | `9e675d0a8bc5f36c8d864a10d11fc7ac5059775616d8e47ad447321fd98a05da` |
+
+SHA источника SQL-скрипта проверяй `sha256sum`, а SHA функции в живой
+БД — **отдельной** проверкой `pg_proc.prosrc`: это разные хеши.
+Если таблица не соответствует HEAD новой ветки, не подгоняй код под таблицу
+вслепую; сверяй текущий commit, манифест и diff. Не обновляй source pins до
+проверки скачанных байтов.
+
+### 1.1 Требования
+
+Kali: непривилегированный пользователь `kali` с HOME `/home/kali`,
+Python 3.13, venv `/home/kali/bridge-pg-v2/.venv`, SSH, OpenSSL, PostgreSQL
+client, Node.js через MultiTool; для offline-тестов требуется Node в PATH.
+DB-хост: PostgreSQL 17, port `5432` только на loopback, отдельный ограниченный
+SSH-пользователь для локального форвардинга. Сервисные файлы живут в user-systemd,
+не в root-сервисах.
+
+---
+
+## 2. PostgreSQL: восстановление на НОВОЙ ПУСТОЙ БД
+
+**Ни одна команда этого раздела не выполняется на работающей БД `bridge`.**
+Если история нужна, сначала отдельно восстанови согласованный backup с сохранением
+роли/схемы и перепроверь совместимость миграции. Не затирай живую историю `010`.
+
+На DB-хосте установи PostgreSQL 17 и убедись, что `listen_addresses` реально
+ограничен `127.0.0.1` или `localhost`; не ограничивайся проверкой `grep`.
+Проверить `ss -ltn` и firewall. Порт 5432 наружу не открывать.
+
+В пустом окружении от имени администратора PostgreSQL:
+
+```bash
+# Пример ТОЛЬКО для нового DB-хоста:
+sudo -u postgres createdb -O postgres bridge
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d bridge \
+  -f /path/to/hermes_pg_bridge/source/live/sql/010_schema_full.sql \
+  -f /path/to/hermes_pg_bridge/source/live/sql/012_delivery_receipts.sql
+```
+
+`010_schema_full.sql` создаёт каркас и отсутствующие роли `bridge_owner`
+(`NOLOGIN`), `bridge_app`, `bridge_chatgpt`, `bridge_agent`; сохраняет
+владельцев и GRANT. `012_delivery_receipts.sql` — **обязательный** финальный
+слой для актуального `pgv3`: меняет `ag_send_bound_managed_report`,
+`ag_send_managed_report`, `claim_message` и `cg_claim_managed_report`.
+Он использует транзакцию и guard по исходным `prosrc`; при несовпадении
+предыдущего кода обязан остановиться. В PostgreSQL 17 он проверялся в
+изолированной среде с **двукратным** применением (`010 → 012 → 012`).
+
+Файлы `001`, `002`, `003`, `011_hand_back_delivery.sql` — **исторические**.
+Не применяй их поверх `012` «для надёжности». При работе с существующей БД
+сначала сверяй live `prosrc`/GRANT/миграции и делай backup; без доказательства
+совместимости никаких DDL.
+
+Пароли PostgreSQL назначай интерактивно (`psql` meta-command
+`\password bridge_app`, `\password bridge_agent`,
+`\password bridge_chatgpt`). Не размещай пароль в командной строке, shell history,
+SQL-файлах репозитория или отчёте.
+
+### 2.1 Самопроверка в изоляции
+
+```bash
+cd /home/kali/S960b-bridge-recovery/hermes_pg_bridge
+# Скрипт сам создаёт ВРЕМЕННЫЙ PG17 без TCP, применяет 010,012,012,
+# выполняет delivery/invariant и конкурентные проверки.
+bash maintenance/test_postgres.sh
+```
+
+Этот тест **не** подключается к боевой БД; запускать его непривилегированным
+пользователем с установленными бинарниками `/usr/lib/postgresql/17/bin` и
+`psycopg` в тестовом Python. Ожидаемые маркеры: `DELIVERY_TESTS_OK`,
+`DELIVERY_INVARIANTS_OK`, `CONCURRENCY_TESTS_OK`, возвратный код 0.
+
+`source/live/deploy/08_restore_check.sh` проверяет **только снимок 010**
+в отдельно именованной временной БД и затем удаляет её.
+Он **не проверяет** применение `012`. Скрипт выполняет `dropdb` указанной
+тестовой базы; никогда не передавай имя с существующими данными.
+
+Для настоящей новой `bridge` после установки проверь отсутствие ошибок SQL,
+существование обоих SECURITY DEFINER report-методов, `claim_message`,
+нужные EXECUTE права, `bridge_owner` и ограничение доступа снаружи.
+По готовой БД не делай destructive smoke с созданием и удалением чужих диалогов.
+
+---
+
+## 3. Файлы Kali: раскладка и Python
+
+Работать под `kali`, использовать `umask 077`. Рекомендуемое соответствие
+каталогов:
+
+| В репозитории `hermes_pg_bridge/` | На Kali |
+|---|---|
+| `source/live/` | `/home/kali/bridge-pg-v2/` |
 | `source/installed_stages/hermes-pg-stage33c-shadow-tunnel/` | `/home/kali/hermes-pg-stage33c-shadow-tunnel/` |
 | `.../hermes-pg-stage33e-shadow-clients/` | `/home/kali/hermes-pg-stage33e-shadow-clients/` |
 | `.../hermes-pg-stage34d-write-adapter/` | `/home/kali/hermes-pg-stage34d-write-adapter/` |
 | `.../hermes-pg-stage35c-static-guard/` | `/home/kali/hermes-pg-stage35c-static-guard/` |
 | `.../hermes-pg-stage35g-managed-runtime/` | `/home/kali/hermes-pg-stage35g-managed-runtime/` |
 | `.../hermes-pg-stage35jk-cutover/` | `/home/kali/hermes-pg-stage35jk-cutover/` |
-| `.../hermes-pg-stage35v/` (распакованный архив) | `/home/kali/hermes-pg-stage35v/` |
+| `.../hermes-pg-stage35v/` | `/home/kali/hermes-pg-stage35v/` |
 | `.../hermes-pg-stage37a-permission-control/` | `/home/kali/hermes-pg-stage37a-permission-control/` |
 | `.../hermes-pg-stage37b2c-claim-intent/` | `/home/kali/hermes-pg-stage37b2c-claim-intent/` |
 | `.../hermes-pg-stage39-operator-session/` | `/home/kali/hermes-pg-stage39-operator-session/` |
 | `.../hermes-pg-stage57-owner-turn/` | `/home/kali/hermes-pg-stage57-owner-turn/` |
 | `.../hermes-pg-registration/` | `/home/kali/hermes-pg-registration/` |
-| `source/runtime_plugins/plugin_1.mjs` | `/home/kali/hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs` |
 
-Права: каталоги 0700, файлы 0600 (кроме `.sh` — 0700). Владелец — `kali`.
+Для `source/live/` сохрани **внутреннюю структуру**: `bridge_pg/`,
+`sql/`, `deploy/` и требования. `source/runtime_plugins/plugin_1.mjs`
+является зеркалом основного receiver и должен быть байтово идентичен
+ему, а не устанавливаться вторым потребителем.
 
-### 3.2 Восстановление `stage35v.zip`
+Скрипты `.sh`, используемые как исполняемые, должны иметь подходящий
+исполняемый бит. Приватные файлы — 0600, приватные каталоги — 0700,
+владелец `kali`. Некоторые опубликованные read-only исходники допускают
+другой режим; прежде чем «чинить» права, сравни их с контрактом конкретного
+модуля. Не выполняй рекурсивно `chmod 600` для всего дерева.
 
-Живой шлюз (production) загружает `runtime35v` из архива. В репозитории архив опубликован
-распакованным: `runtime35v.py`, `policy35v.py`, `__main__.py`, `tests/`. Соберите архив:
-
-```bash
-cd /home/kali/hermes-pg-stage35v
-python3 - <<'PY'
-import zipfile
-files=['README_RU.md','__main__.py','policy35v.py','runtime35v.py',
-       'tests/guard35g.py','tests/test_35v.py','tests/test_http_sdk.py']
-with zipfile.ZipFile('stage35v.zip','w',zipfile.ZIP_DEFLATED) as z:
-    for f in files: z.write(f, f)
-PY
-chmod 600 stage35v.zip
-sha256sum stage35v.zip   # этот SHA понадобится как VPIN
-```
-
-### 3.3 Python-окружение
+### 3.1 Python и AppImage
 
 ```bash
 cd /home/kali/bridge-pg-v2
 /usr/bin/python3 -m venv .venv
-.venv/bin/pip install -U pip
-.venv/bin/pip install -r requirements.txt      # psycopg[binary]>=3.2,<4
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -c 'import psycopg; print(psycopg.__version__)'
 ```
 
-Тесты (необязательно): `pytest` в отдельном venv, боевой venv не засорять.
+`managed_agent_cli34d.py` специально выбирает site-packages по ABI активного
+Python: AppImage ранее подменял `sys.executable` и ломал `psycopg`.
+Не удаляй этот фикс и не смешивай системные `psycopg_c`/`psycopg_binary`
+без изолированного smoke. Для CLI запускай venv-Python напрямую.
 
-### 3.4 Ключи и пароли (в Git не попадают)
+### 3.2 Runtime-архив и release gateway
 
-Сгенерируйте пароли: `python3 -c "import secrets;print(secrets.token_urlsafe(48))"`.
-Для `bridge_agent` и `bridge_chatgpt` пароль должен быть **ровно 64 символа** из
-`[A-Za-z0-9_-]` (требование `actor_adapter._password_for`). Пример:
-`python3 -c "import secrets,string;a=string.ascii_letters+string.digits+'-_';print(''.join(secrets.choice(a) for _ in range(64)))"`.
+`source/installed_stages/hermes-pg-stage35v/` содержит распакованный
+`runtime35v`. Если требуется `stage35v.zip`, собери архив из **проверенного**
+списка файлов (`README_RU.md`, `__main__.py`, `policy35v.py`,
+`runtime35v.py` и `tests/*`), затем вычисли SHA и сверь все зависимые пины.
+ZIP с другой раскладкой/порядком файлов может дать другой SHA.
 
-Задайте их на DB-хосте:
+Важное ограничение: полноценный production release gateway
+`gateway65r-r2.pyz` (13 MCP tools), tunnel client и control-plane identity
+**не представлены полностью в Git**. Исходный `managed_mcp35c.py`
+обеспечивает основной 11-tool обмен как возможный fallback, но это
+**не тождественная замена** release-сборке; если требуется паритет продакшена,
+нужны проверенные вне-Git артефакты и отдельная интеграционная проверка.
+
+---
+
+## 4. Секреты и подписи (из вне-Git backup или новая идентичность)
+
+Нужные приватные файлы/каталоги, по отдельности:
+
+```text
+/home/kali/.config/bridge-pg-v2/conninfo
+/home/kali/.config/bridge-pg-v2/.pgpass
+/home/kali/.config/bridge-pg-v2/actor-credentials/bridge_agent.pgpass
+/home/kali/.config/bridge-pg-v2/actor-credentials/bridge_chatgpt.pgpass
+/home/kali/.config/bridge-pg-v2/ssh-shadow-target
+/home/kali/.config/bridge-pg-v2/managed-mcp-local-key35c
+/home/kali/.config/bridge-task-sign56/task-private.pem
+/home/kali/.config/bridge-task-sign56/task-public.pem
+/home/kali/.ssh/mt_tun_ed25519
+/home/kali/.ssh/known_hosts
+/home/kali/.config/hermes-secure-tunnel-canary/runtime.key
+```
+
+Для `bridge_agent` и `bridge_chatgpt` пароль должен соответствовать проверке
+`actor_adapter`: ровно 64 символа из `[A-Za-z0-9_-]`. `conninfo`
+использует `127.0.0.1:15433` с passfile и dbname `bridge`.
+Историческая особенность `actor-credentials/*.pgpass`: шаблон содержит
+порт **15432**, хотя форвардинг фактически на **15433**. Сверяй текущий
+`actor_adapter.py` перед генерацией, не «исправляй» это по интуиции.
+Все приватные файлы 0600, директории 0700 и без symlink/hardlink.
+
+На новом хосте можно сгенерировать новую SSH Ed25519 пару и ключ подписи
+`bridge-task-sign56`; однако это **новая идентичность**. Старая история
+подписанных задач и регистрация ChatGPT не станут автоматически совместимыми.
+Если нужно продолжить прежние диалоги, сначала восстанови исходную signing key
+и её доверенную привязку. Установи публичный SSH-ключ на DB-хост с ограничением
+форвардинга; `known_hosts` заполняй только после **независимой проверки**
+fingerprint сервера (не доверяй слепо одному `ssh-keyscan`).
+
+Внешний tunnel ID, credential и бинарь клиента нужно восстановить из
+управляемой владельцем инфраструктуры или оформить заново. Не копируй
+секреты между профилями и не вставляй их в инструкции или багрепорты.
+
+### 4.1 Включение first-turn admission
 
 ```bash
-su - postgres -c "psql -c \"ALTER ROLE bridge_app PASSWORD '...';\""
-su - postgres -c "psql -c \"ALTER ROLE bridge_chatgpt PASSWORD '...';\""
-su - postgres -c "psql -c \"ALTER ROLE bridge_agent PASSWORD '...';\""
-```
-
-Файлы на Kali (все 0600, каталог 0700):
-
-```
-~/.config/bridge-pg-v2/conninfo
-~/.config/bridge-pg-v2/.pgpass
-~/.config/bridge-pg-v2/actor-credentials/bridge_agent.pgpass
-~/.config/bridge-pg-v2/actor-credentials/bridge_chatgpt.pgpass
-~/.config/bridge-pg-v2/ssh-shadow-target
-~/.config/bridge-pg-v2/managed-mcp-local-key35c
-~/.ssh/mt_tun_ed25519
-~/.ssh/known_hosts
-```
-
-Содержимое:
-
-```
-# conninfo (строка, без перевода строки)
-user=bridge_app passfile=/home/kali/.config/bridge-pg-v2/.pgpass connect_timeout=5 dbname=bridge host=127.0.0.1 port=15433 application_name=bridge_pg_v2
-
-# ~/.config/bridge-pg-v2/.pgpass
-127.0.0.1:15433:bridge:bridge_app:<ПАРОЛЬ>
-
-# actor-credentials/<role>.pgpass  (ВАЖНО: в строке порт 15432 — так проверяет actor_adapter,
-# хотя реальное соединение идёт на 15433)
-127.0.0.1:15432:bridge:bridge_agent:<64-символьный пароль>
-127.0.0.1:15432:bridge:bridge_chatgpt:<64-символьный пароль>
-
-# ssh-shadow-target
-<ssh-user>@<DB-HOST>
-
-# managed-mcp-local-key35c — 64 hex-символа без перевода строки
-```
-
-SSH-ключ создаётся так, а публичная часть ставится на DB-хост в `authorized_keys`
-с ограничением `restrict,port-forwarding`:
-
-```bash
-ssh-keygen -t ed25519 -f ~/.ssh/mt_tun_ed25519 -N '' -C bridge-tunnel
-ssh-keyscan -H <DB-HOST> >> ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
-```
-
-### 3.5 Ключи подписи сообщений (Ed25519)
-
-```bash
-install -d -m 700 /home/kali/.config/bridge-task-sign56
-umask 077
-openssl genpkey -algorithm ED25519 -out ~/.config/bridge-task-sign56/task-private.pem
-openssl pkey -in ~/.config/bridge-task-sign56/task-private.pem -pubout \
-  -out ~/.config/bridge-task-sign56/task-public.pem
-chmod 600 ~/.config/bridge-task-sign56/task-*.pem
-```
-
-`reservations.sqlite` и каталог `first-turn-reservations/` создаются автоматически при
-первой отправке.
-
-### 3.6 Конфигурация MultiTool (opencode.json)
-
-Шесть плагинов; приёмник — строго последний (индекс 5). Опции фиксированы проверкой
-`stage39.check_config`:
-
-```json
-["/home/kali/hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs",
- {"dry_run": false, "tick_ms": 30000, "task_ids": ["task_b6c26aa18220412bafdbf32393f16568"]}]
-```
-
-`task_ids` должен совпадать с константой `TASK` в `stage39.py` (исторический якорный диалог;
-в create-режиме он допустим и без записей в БД). Остальные пять плагинов — по вкусу владельца.
-
-### 3.7 Каталоги состояния
-
-```bash
-install -d -m 700 /home/kali/.local/state/mt-pg-inbox-managed-stage34e
+install -d -m 700 /home/kali/.config/bridge-pg-v2/first-turn-admission
 install -d -m 700 /home/kali/.local/state/mt-pg-inbox-managed-stage34e/claim-intents37b2c
 install -d -m 700 /home/kali/.local/state/mt-pg-inbox-managed-stage34e/owner-turn57-revocations
 install -d -m 700 /home/kali/.local/state/mt-pg-inbox-managed-stage34e/owner-turn57-requests
-install -d -m 700 /home/kali/.config/bridge-pg-v2/first-turn-admission
 ```
 
-Маркер допуска новых диалогов: создать пустой файл
-`/home/kali/.config/bridge-pg-v2/first-turn-admission/enabled` (0600) — без него приёмник
-не берёт новые диалоги.
+Маркер `first-turn-admission/enabled` (0600) разрешает штатный допуск новых
+диалогов, **но не обходит** `owner policy`, revocation и Ed25519.
+`auto_admit.py` допускает первый подписанный ChatGPT task seq=1; для
+seq=2 принимает также два последовательных подписанных ChatGPT task
+(seq1+seq2), выбирая **только второе**. Подмена тела, подписи, seq, task_id,
+повтор message_id или запрещённая policy блокируют допуск. Случай MT seq1
+и ChatGPT seq2 по-прежнему поддерживается.
+
+Не создавай вручную owner-admission записи, когда ситуация разрешается
+штатным `auto_admit.py`; при неясности читай `first-turn-admit.log`,
+revocations, `managed_status` и `peek`, но не распечатывай wire-body/ключи.
 
 ---
 
-## 4. Обновление пинов keeper'а (критический шаг)
+## 5. Конфигурация MultiTool, пины и целостность
 
-`stage39.py` сверяет SHA нескольких файлов и падает fail-closed при расхождении. После
-раскладки файлов пересчитайте пины **до первого запуска таймера**. Скрипт ниже сам найдёт
-и заменит литералы:
+`~/.config/gigatool/opencode.json` — приватный локальный конфиг, не в Git.
+Текущий `stage39.check_config` требует, чтобы receiver присутствовал
+**ровно один раз** в массиве `plugin`, и у его записи были точные опции:
+
+```json
+[
+  "/home/kali/hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs",
+  {
+    "dry_run": false,
+    "tick_ms": 30000,
+    "task_ids": ["task_b6c26aa18220412bafdbf32393f16568"]
+  }
+]
+```
+
+Это **один элемент массива `plugin`**, не весь `opencode.json`.
+Не придумывай фиксированное число остальных плагинов и не меняй их порядок
+для соответствия старому описанию «шесть плагинов, последний индекс 5».
+Главное — полный локальный `opencode.json` должен соответствовать
+`CFG_SHA` у установленного `stage39.py` и требованиям текущей версии.
+На уже работающей машине не меняй `opencode.json` ради восстановления
+без отдельного решения владельца.
+
+В дереве исходников (read-only):
 
 ```bash
-python3 - <<'PY'
-import hashlib, re
-from pathlib import Path
-K=Path('/home/kali/hermes-pg-stage39-operator-session/stage39.py')
-H=Path('/home/kali')
-files={
- 'CANDIDATE_SHA256': H/'hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs',
- 'WATCHDOG_SHA': H/'hermes-pg-stage37a-permission-control/stage37a.py',
-}
-sha=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-s=K.read_text()
-for name,p in files.items():
-    s=re.sub(rf"{name} = '[0-9a-f]{{64}}'", f"{name} = '{sha(p)}'", s, count=1)
-# пины вида require(digest(read_private(Path('...'),250000)) == '<sha>'
-for m in re.finditer(r"Path\('(/home/kali/[^']+)'\)\),250000\)\) == '([0-9a-f]{64})'", s):
-    path, _ = m.group(1), m.group(2)
-    new=sha(Path(path))
-    s=s[:m.start(2)]+new+s[m.end(2):]
-K.write_text(s)
-print('pins updated')
-PY
+cd /home/kali/S960b-bridge-recovery/hermes_pg_bridge
+python3 -IB maintenance/check_pins.py
+sha256sum --strict -c maintenance/SHA256SUMS
+bash maintenance/check.sh
 ```
 
-Проверка: `python3 -I -B .../stage39.py status` не должен печатать причину вида
-`FAIL_CLOSED_..._SOURCE_CHANGED`.
+`maintenance/check_pins.py --write` можно применять **только к проверенному
+staging-кандидату**, чтобы сформировать новые hashes после разрешённой
+правки; затем обновить SHA256SUMS/манифест и повторить тесты. Нельзя
+использовать `--write` для автоматического «узаконивания» непроверенного
+дрифта на машине.
 
-> Правило на будущее: правка любого запиненного файла и обновление пина делаются в одном
-> шаге. Если keeper успел уйти в `fault`, сессия перезапускается (шаг 6.4).
+Текущий `stage39.py` строго сверяет 16 важнейших source-пинов, включая
+receiver, first_receive, подписанные helpers, watchdog и owner-turn код.
+Некоторые дополнительные манифесты исторически advisory, но **не** отключают
+эти проверки. Заменяй зависимые исходники + обновлённый `stage39.py` и
+`stage39/SHA256SUMS` согласованно, с приватным backup и фиксацией SHA.
+Проверяй byte-for-byte, owner и mode; не подменяй «тест прошёл» утверждением
+«файл загружен запущенным процессом».
 
 ---
 
-## 5. Службы systemd (user)
+## 6. User-systemd: связи и надзор
 
-Создайте в `~/.config/systemd/user/` семь юнитов. Точные ExecStart (проверены на проде):
+Сервисные имена текущей установки (проверять `systemctl --user cat/show`,
+а не копировать слепо исторические юниты):
 
-**1) `bridge-pg-v2-ssh-shadow.service`**
-```ini
-[Unit]
-Description=PostgreSQL bridge: SSH tunnel to the database
-After=network-online.target
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 /home/kali/hermes-pg-stage33c-shadow-tunnel/ssh_shadow_runner.py run
-Restart=on-failure
-RestartSec=5
-[Install]
-WantedBy=default.target
-```
+| Компонент | User unit / назначение |
+|---|---|
+| SSH-forward к БД | `bridge-pg-v2-ssh-shadow.service` |
+| Локальная панель | `bridge-pg-v2-taskboard.service` |
+| MCP gateway и runtime | `bridge-pg-v2-mcp.service` и/или `hermes-pg-stage35c-static-shadow.service` — сверить реальный ExecStart |
+| Внешний защищённый транспорт | `hermes-pg-tunnel-stage35jk.service` |
+| Keeper | `hermes-pg-stage39-keeper.timer` и oneshot `.service` |
+| Gate/permit watchdog | `hermes-pg-stage37a-permit-watchdog.timer` |
+| Допуск новых диалогов | `hermes-pg-firstturn-admit.timer` |
 
-**2) `bridge-pg-v2-taskboard.service`**
-```ini
-[Service]
-WorkingDirectory=/home/kali/bridge-pg-v2
-Environment=PYTHONPATH=/home/kali/bridge-pg-v2
-ExecStart=/home/kali/bridge-pg-v2/.venv/bin/python -m bridge_pg.taskboard_v2 serve --port 8789
-Restart=on-failure
-```
+SSH runner использует `-N -T`, `StrictHostKeyChecking=yes`,
+`ExitOnForwardFailure=yes`, `ServerAliveInterval=15` и
+`ServerAliveCountMax=6` (не старые 20/3) и локальный порт `15433`.
+При обрыве `systemd` восстанавливает этот **один** SSH-сервис.
+Не рестартуй PostgreSQL, MultiTool и основной MCP из-за разового SSH exit255.
 
-**3) `hermes-pg-stage35c-static-shadow.service`** (MCP-шлюз, 13 инструментов в проде).
-Production запускает release-pyz; при восстановлении допустим вариант из исходников
-`managed_mcp35c.py` (11 инструментов, покрывает весь обмен сообщениями):
+Штатный supervised tunnel `run_managed_tunnel.sh`:
+`/readyz` на `18778` опрашивается каждые 10 секунд; три
+подряд неудачных пробы приводят к ненулевому выходу, затем
+`Restart=always`/`RestartSec=5`. Эффективный unit должен иметь
+`NotifyAccess=all` и `WatchdogSec=90`. Проверь существующие drop-in;
+**не запускай заново** `stage35jk` cutover поверх работающего соединения
+и не устанавливай дополнительные watchdog/timer «на всякий случай».
 
-```ini
-[Service]
-WorkingDirectory=/home/kali/hermes-pg-stage35c-static-guard
-ExecStart=/usr/bin/env -u APPDIR -u APPIMAGE PYTHONDONTWRITEBYTECODE=1 \
-  /home/kali/bridge-pg-v2/.venv/bin/python /home/kali/hermes-pg-stage35c-static-guard/managed_mcp35c.py
-Restart=on-failure
-```
-
-> Если сохранился release-pyz (`gateway65r-r2.pyz`) — используйте его (13 инструментов,
-> включая регистрацию метаданных) с ExecStartPre-проверкой sha256. Сборка pyz из исходников
-> не входит в публичный снимок.
-
-**4) `hermes-pg-tunnel-stage35jk.service`** (публичный транспорт для ChatGPT)
-```ini
-[Service]
-ExecStart=/home/kali/hermes-pg-stage35jk-cutover/run_managed_tunnel.sh
-Restart=on-failure
-```
-Требует: бинарь tunnel-клиента, control-plane ключ, ID туннеля и локальный MCP-ключ
-(см. шапку `run_managed_tunnel.sh`). Без внешнего туннеля шаг можно пропустить, если
-ChatGPT подключается другим HTTPS-путём.
-
-**5) `hermes-pg-stage39-keeper.timer` / `.service`** — права записи
-```ini
-# service
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 -I -B /home/kali/hermes-pg-stage39-operator-session/stage39.py tick
-# timer
-[Timer]
-OnBootSec=30s
-OnUnitActiveSec=60s
-```
-
-**6) `hermes-pg-stage37a-permit-watchdog.timer` / `.service`**
-```ini
-ExecStart=/usr/bin/python3 -IB /home/kali/hermes-pg-stage37a-permission-control/stage37a.py watchdog
-# timer: OnUnitActiveSec=120s
-```
-
-**7) `hermes-pg-firstturn-admit.timer` / `.service`** — допуск новых диалогов
-```ini
-[Service]
-WorkingDirectory=/home/kali/hermes-pg-registration/firstturn-admission
-ExecStart=/usr/bin/env -u APPDIR -u APPIMAGE /home/kali/bridge-pg-v2/.venv/bin/python -B \
-  /home/kali/hermes-pg-registration/firstturn-admission/auto_admit.py
-# timer: OnUnitActiveSec=30s
-```
-
-Активация:
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now bridge-pg-v2-ssh-shadow.service bridge-pg-v2-taskboard.service \
-  hermes-pg-stage35c-static-shadow.service hermes-pg-stage39-keeper.timer \
-  hermes-pg-stage37a-permit-watchdog.timer hermes-pg-firstturn-admit.timer
-```
+Вновь развёрнутые user units можно включать после проверки всех путей и
+конфигурации; на действующем хосте **не делай массовый enable/restart**.
+Используй `systemctl --user show` для `ExecStart`, `Restart`,
+`NotifyAccess`, `WatchdogUSec`, `ActiveState` и `NRestarts`.
 
 ---
 
-## 6. Первый запуск и выдача прав
+## 7. Порядок запуска и контроль готовности
 
-### 6.1 Туннель к БД
-`systemctl --user status bridge-pg-v2-ssh-shadow.service` → `active`.
-Проверка: `ss -ltn | grep 15433` (слушает localhost), затем
-`/home/kali/bridge-pg-v2/.venv/bin/python -c "import psycopg;print(psycopg.connect('...').execute('select 1').fetchone())"`
-или просто `psql -h 127.0.0.1 -p 15433 -U bridge_app -d bridge -c 'select 1'`
-(PGPASSFILE=~/.config/bridge-pg-v2/.pgpass).
+После сборки *чистого* окружения:
 
-### 6.2 Таскборда
-`http://127.0.0.1:8789` — Basic-auth, логин `owner`. Первый вход: инициализация пароля
-(длина ≥14, дважды). Без авторизации ожидается HTTP 401 — это норма.
+1. Убедись, что PostgreSQL 17 запущен только на loopback и `010+012`
+   применены; проверены роли/GRANT и доступность `127.0.0.1:15433`
+   через штатный SSH-forward.
+2. Проверь Python venv и read-only CLI без публикации секретов.
+3. Настрой локальный gateway (`18777/ping`) и внешний tunnel-клиент
+   (`18778/readyz`) либо эквивалентный защищённый HTTPS транспорт.
+   Нельзя объявлять полный production parity, если вместо 13-tool pyz
+   восстановлен только 11-tool source fallback.
+4. Taskboard: `python -m bridge_pg.taskboard_v2 init-auth` запускается
+   интерактивно, чтобы сформировать owner credentials в
+   `~/.local/state/bridge-pg-v2/taskboard-auth.json`. Затем serve `8789`.
+   Сейчас **не Basic-auth**: анонимный GET `/` показывает `login.html`
+   (HTTP 200), анонимный `/api/*` — HTTP 401; вход `POST /login`,
+   подписанная HttpOnly cookie, внешний `login.js` нужен для CSP
+   `script-src 'self'`. Не открывай панель с `user:password@host`.
+5. Проверь timers watchdog и keeper. Для первого санкционированного
+   непрерывного запуска можно выполнить:
+   ```bash
+   python3 -I -B /home/kali/hermes-pg-stage39-operator-session/stage39.py start-continuous
+   python3 -I -B /home/kali/hermes-pg-stage39-operator-session/stage39.py status
+   ```
+   **На активном мосте** не повторяй `start-continuous` только ради
+   обновления файлов: это другая операция, меняющая полномочия/сессию.
+6. Запусти **один** MultiTool после установки всех файлов и сверки
+   `stage39`-пинов. Inbox-плагин загружается **только при старте
+   приложения** — обновление файла на диске не обновляет уже загруженный JS.
+   На действующей системе полный перезапуск MultiTool делает владелец.
+   Не убивай GUI, не запускай второй consumer для проверки.
+7. В read-only режиме проверь лог загрузки receiver, `tick_ok`,
+   `stage39` timer, `managed_health`, MCP инструментов и отсутствие
+   необоснованных зависших резервов.
 
-### 6.3 Шлюз
-`ss -ltn | grep 18777`. Проверка инструментов — MCP `tools/list` с заголовком
-`X-Bridge-Local-Key: <содержимое файла>` и `MCP-Protocol-Version: 2026-07-28`:
-должно вернуться 11 (или 13) имён `managed_*`.
-
-### 6.4 Сессия keeper (выдаёт gate+permit)
-
-```bash
-python3 -I -B /home/kali/hermes-pg-stage39-operator-session/stage39.py start-continuous
-# ожидаемо: STAGE39_SESSION_STARTED_..., GATE_RENEWED..., PERMIT_RENEWED...
-python3 /home/kali/hermes-pg-stage39-operator-session/stage39.py status
-# ожидаемо: STATUS active, MCP_PERMIT_PRESENT True, AGENT_GATE_PRESENT True
-python3 -I -B /home/kali/hermes-pg-stage37a-permission-control/stage37a.py watchdog
-# ожидаемо: STAGE37A_WATCHDOG_RETAINED_VALID
-```
-
-Seamless-режим выдаёт permit с `task_ids: []` и `allow_create: true` — шлюз может создавать
-диалоги и писать в любой non-canary диалог; агентская запись дополнительно требует gate.
-
-### 6.5 Приёмник
-`systemctl --user restart` не нужен: плагин читается приложением при старте.
-Перезапустите MultiTool. В логе `~/.local/state/mt-pg-inbox-managed-stage34e/inbox.log`
-должны появиться `plugin loaded; ...` и затем `tick_ok`.
-
----
-
-## 7. Сторона ChatGPT
-
-1. В ChatGPT создайте MCP-коннектор:
-   - URL: публичный адрес туннеля до `127.0.0.1:18777/mcp` (или ваш HTTPS-прокси);
-   - заголовок авторизации: `X-Bridge-Local-Key: <значение файла managed-mcp-local-key35c>`;
-   - протокол: MCP 2026-07-28.
-2. Доступные инструменты: `managed_health`, `managed_list`, `managed_status`, `managed_read`,
-   `managed_delivery_status`, `managed_create_status`, `managed_send_status`,
-   `managed_create`, `managed_set_dispatch`, `managed_send_task`, `managed_ack_report`
-   (в проде дополнительно `managed_register_metadata`, `managed_registration_status`).
-3. Типовой цикл задачи:
-
-```
-managed_create(request_id="req-<уникальный>", title="...")        -> task_id, version=0
-managed_set_dispatch(task_id, enabled=true, policy_version=0, dialog_version=0)
-managed_send_task(task_id, message_id="<уникальный>", body="...", expected_version=0)
-managed_status(task_id)                                            -> ждать next_actor/доставку
-managed_read(task_id, offset=0, limit=20)                          -> отчёт агента
-```
-
-4. Прочитав отчёт, подтвердите доставку — иначе он останется `pending` и передача хода
-   владельцем будет заблокирована:
-
-```
-managed_ack_report(task_id, seq=<seq>, message_id=<mid>, body_sha256=<sha256 от body>)
-# -> {"acked": true}, delivery_status(seq) -> delivered
-```
-
-Правила: `message_id` уникален в диалоге; при `version_conflict` перечитать `managed_status`
-и повторить с актуальной версией; не отзывать доставленное.
+Для keeper непрерывной сессии критична **свежесть `last_renew` не более
+180 секунд**. Если `health()` временно недоступен, keeper логирует
+`STAGE39_HEALTH_DEGRADED_NO_RENEW` и не продлевает права — это не
+бессрочное исключение. При подтверждённой потере прав сначала выясни,
+почему: `stage39 status`, watchdog, целостность, туннели и policy; не
+подкладывай вручную gate/permit.
 
 ---
 
-## 8. Сторона MT: CLI агента
+## 8. ChatGPT: штатный цикл и подтверждения
 
-Путь: `/home/kali/hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py`.
-Запускать интерпретатором venv напрямую (не через AppImage):
+При подключении MCP защищённым URL обеспечь корректный
+`X-Bridge-Local-Key`. Конкретный публичный URL/ключ **не в Git**.
+В source gateway доступны 11 основных managed-инструментов,
+release gateway может дополнительно предоставлять инструменты регистрации.
+
+Новый диалог (пример логики, а не фрагмент для слепого исполнения):
+
+```text
+managed_health()
+managed_create(request_id="unique...", title="...") → task_id, version
+managed_set_dispatch(task_id, enabled=true, policy_version, dialog_version)
+managed_send_task(task_id, message_id="unique...", body="...", expected_version)
+managed_delivery_status(task_id, seq) → pending | leased | delivered | cancelled
+managed_status(task_id) → next_actor / version
+managed_read(task_id, limit=...) → ответ агента
+```
+
+Аргументы регистрационной политики, версии и формат ответов бери из
+актуальной схемы инструментов. Не создавай повторно диалог при сетевом
+таймауте: сначала прочти статус/idempotency receipt по исходному request_id.
+Не отправляй новый message_id ради «повтора» без установления результата
+первой попытки.
+
+Отчёт, отправленный агентом, может быть зафиксирован вместе с ACK
+входящего задания. После чтения убедись через `managed_delivery_status`,
+что **отчёт для ChatGPT** тоже `delivered`. Если остался `pending`,
+используй только штатное подтверждение/claim по фактической схеме
+коннектора и правильному сообщению. Старое правило «всегда вручную
+`managed_ack_report` после `managed_read`» не универсально. Не
+подтверждай чужие, отменённые или неизвестные deliveries.
+
+Кнопка «Передать ход агенту» в Taskboard и SQL `hand_back_turn`
+проверяют `delivered` отчёт; не обходить проверку ручным UPDATE.
+
+---
+
+## 9. MultiTool и CLI: обработка задания и отчёта
+
+Агентский CLI: `/home/kali/hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py`.
+Вызывай напрямую через `/home/kali/bridge-pg-v2/.venv/bin/python`.
 
 ```bash
-CLI=/home/kali/hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py
 PY=/home/kali/bridge-pg-v2/.venv/bin/python
+CLI=/home/kali/hermes-pg-stage34d-write-adapter/managed_agent_cli34d.py
 
-$PY $CLI peek   --task-id <TASK>
-$PY $CLI read   --task-id <TASK> --seq <N> --message-id <MID>
-$PY $CLI append --task-id <TASK> --consumer mt-pg-managed --head <HEAD> \
-                --message-id <MID> --kind report --body-file <FILE_0600>
-$PY $CLI status --task-id <TASK> --message-id <MID>
-$PY $CLI delivery --task-id <TASK> --seq <N>
+"$PY" "$CLI" peek --task-id TASK_ID
+"$PY" "$CLI" read --task-id TASK_ID --seq TASK_SEQ --message-id TASK_MESSAGE_ID
+"$PY" "$CLI" authorize --task-id TASK_ID
+"$PY" "$CLI" delivery --task-id TASK_ID --seq TASK_SEQ
+"$PY" "$CLI" append --task-id TASK_ID --consumer mt-pg-managed \
+  --head FRESH_HEAD --message-id FRESH_PGV3_REPORT_ID --kind report \
+  --body-file PRIVATE_REPORT_FILE_0600
+"$PY" "$CLI" status --task-id TASK_ID --message-id FRESH_PGV3_REPORT_ID
 ```
 
-Требования к записи:
+Перед `append`:
+- проверить, что ход агента активен (`next_actor=agent`/`waiting_for=mt`),
+  task не отозван, `head` от свежего `peek`;
+- один `message_id` отчёта на входящее задание, формировать
+  `pgv3-mg-<taskhex>-<task_seq_decimal>-report`, где
+  `task_seq` — **номер задания**, а не номер итогового отчёта;
+- `body-file` приватный (0600, размер не более 32 KiB);
+- для свежего диалога нужна валидная signed first-turn/owner admission;
+- если отчёт записан из lease, `ag_send_bound_managed_report`
+  связывает report + ACK транзакционно;
+- для legacy early-ACK или hand-back допускается контролируемый
+  `ag_send_managed_report` только при требуемом `delivered` head.
 
-- CLI сам подтверждает входящую доставку сразу после успешной записи отчёта (окно
-  `leased` — доли секунды); приёмник страхует это на следующем тике;
+После неясной ошибки записи **не отправляй новый отчёт**:
+`managed_agent_cli34d.py` выполняет read-only сверку
+`ag_managed_report_status` + последней версии, seq, тела и идентификатора.
+`created=false` при подтверждённом exact receipt — идемпотентный успех.
+`version_conflict` требует перечитать head и выяснить, не занял ли ход
+другой отправитель. `report_commit_unconfirmed` или
+`report_commit_unconfirmed_database_unavailable` — HOLD и сверка,
+не повторный SDK. `bridge_database_unavailable` — проблема БД/SSH, а не
+автоматически отсутствие gate.
 
-- `head` — из свежего `peek` (устаревший → `stale_head`);
-- тело — из файла `chmod 600`, до 32 КиБ;
-- ход должен принадлежать агенту (`waiting_for=mt`);
-- для нового диалога допуск выдаёт `auto_admit` (см. 9.2), запись идёт через
-  `first_turn_scope`;
-- после `append` всегда проверить `status` до `phase=committed`.
+### 9.1 Receiver: что делать с `inflight`
 
----
+Локальные пути:
+- `~/.local/state/mt-pg-inbox-managed-stage34e/state.json`:
+  `seen`, `sessions`, `inflight`;
+- `~/.local/state/mt-pg-inbox-managed-stage34e/claim-intents37b2c/`:
+  intent-before-claim;
+- `~/.local/state/mt-pg-inbox-managed-stage34e/inbox.log` и
+  `first-turn-admit.log`: диагностические категории.
 
-## 9. Подсистемы, о которых легко забыть
+Решения по состояниям:
 
-### 9.1 Права: gate, permit, watchdog, keeper
+| Состояние | Безопасное действие |
+|---|---|
+| `reserved`, точный `delivery_id`, сервер `cancelled` **до SDK** | Удалить только соответствующие локальные `inflight`/intent в штатном `reconcile`; **без** ACK, увеличения `seen` и повторного запуска |
+| `reserved`, `pending`/`leased`/другой `delivery_id`/DB unavailable | HOLD; сохранить резерв, запросить повторную сверку |
+| `prompt_attempted` или `create_attempted`, исход SDK неясен | HOLD; не освобождать и не отправлять SDK повторно вслепую |
+| Подтверждённый report следующего `seq` + подтверждённая доставка | Сопоставить точный task/report и receipt; `commitConfirmedDelivery` закрывает локальный резерв |
+| Старый резерв без lease evidence | Только legacy путь при доказанном `delivered` для точного задания и отчёта |
+| Новый подписанный task seq=2 после seq=1 ChatGPT | Проверить обе подписи/формы, обработать **только seq=2** один раз |
 
-- gate: `~/.config/bridge-pg-v2/managed-writes-stage34d-armed`, содержимое
-  `ALLOW_MANAGED_WRITES_AFTER_EXCLUSIVE_SDK_REVIEW` + `\n`, свежесть < 20 мин;
-- permit: `~/.config/bridge-pg-v2/managed-mcp-write-permit35c.json` — `version=1`,
-  `expires_unix` в пределах часа, `config_sha256` = SHA `~/.config/gigatool/opencode.json`,
-  `task_ids` (0 или 1 id), `allow_create`, `static_tunnel_verified=true`;
-- keeper продлевает пару каждую минуту и **не воссоздаёт** отозванные права;
-- watchdog каждые 2 минуты отзывает **и gate, и permit**, если пара невалидна или gate
-  отсутствует/просрочен;
-- ручной отзыв: удалить оба файла (или дождаться watchdog). Восстановление — только новая
-  сессия keeper (`start-continuous`).
+Не трактуй `reconcile_checked_ms` как время создания резерва: это время
+последнего опроса. Не запускай старые задания для диагностики и не удаляй
+`state.json`/intent вручную. Не переписывай `seen` «чтобы разблокировать
+очередь» — это может скрыть нарушение at-most-once.
 
-### 9.2 Допуск новых диалогов (first turn)
-
-- `auto_admit` каждые 30 с смотрит `managed_list` и выдаёт запись допуска на первый
-  входящий ход: `seq=1` (ChatGPT начал) или `seq=2` при `seq=1` от агента (MT начал);
-- запись: `~/.config/bridge-pg-v2/first-turn-admission/<task_id>.json` с привязкой к epoch;
-- `policy.json` привязан к `session_id` keeper; смена сессии обновляет policy;
-- отзыв: `revoke.py add <task_id>` / `revoke.py global on` / `clear`; читается на каждом тике
-  и приёмником, и auto_admit;
-- без маркера `enabled` новые диалоги не принимаются.
-
-### 9.3 Передача хода владельцем
-
-- кнопка «Передать ход агенту» доступна только после подтверждённой доставки отчёта
-  (`outbox.status='delivered'`);
-- SQL `hand_back_turn` не отзывает сообщение, только переворачивает ход;
-- повторное нажатие возвращает `changed=false` (UI пишет «ход уже у агента»).
-
-### 9.4 Приёмник (плагин MT)
-
-- файл: `hermes-pg-stage37b2c-claim-intent/mt-pg-inbox-managed-stage37b2c-unregistered.mjs`;
-- состояние: `~/.local/state/mt-pg-inbox-managed-stage34e/state.json` (sessions/seen/inflight);
-- intent-before-claim: `claim-intents37b2c/`;
-- тик 30 с, до 2 доставок за тик; неоднозначный исход → `manual_review`, без слепого повтора;
-- после правки плагина или его зависимостей (first_receive, wire56, signed_receive56,
-  intent37b2c, owner_turn57) обновите пины keeper'а (раздел 4) и перезапустите MultiTool.
-
-### 9.5 Ограничения, известные на 2026-11-28
-
-- `state.json` хранит все привязки в одном файле: keeper читает его с лимитом 64 КиБ,
-  CLI — 256 КиБ. При сотнях диалогов файл нужно выносить в хранилище по task_id.
-- подписной резерв пишется в SQLite до PostgreSQL: сорванная отправка может «заклинить»
-  один диалог (нужна ручная сверка по mid/seq).
-- permit в seamless-режиме открывает создание/запись для любого non-canary диалога —
-  это осознанное решение, а не ошибка.
+Исторический случай 22 декабря 2026 подтверждает работу механизма:
+две доставки (`seq=15` и `seq=39`) с `status=cancelled` после запуска
+новой версии receiver исчезли из локальных `inflight` и intent,
+`seen` не изменился, попыток доставки осталось по 6; повторных SDK/ACK
+не было. Контрольный отчёт `seq=109` нашего диалога был `delivered`
+с одной попытки. Это проверка конкретной версии, не гарантия всех
+будущих аварийных режимов.
 
 ---
 
-## 10. Проверка «мост жив» (12 шагов)
+## 10. Диагностика, offline тесты и критерии готовности
 
-1. `systemctl --user is-active bridge-pg-v2-ssh-shadow bridge-pg-v2-taskboard hermes-pg-stage35c-static-shadow` → `active`.
-2. `ss -ltn` → 15433, 8789, 18777 слушают loopback.
-3. `python3 stage39.py status` → `active`, permit и gate `True`.
-4. `stage37a.py watchdog` → `RETAINED_VALID`.
-5. MCP `tools/list` → 11/13 инструментов.
-6. `inbox.log` → `plugin loaded` и `tick_ok`.
-7. `first-turn-admit.log` → `tick_ok`.
-8. ChatGPT: `managed_create` → `created:true`.
-9. `managed_set_dispatch` → `changed:true, dispatch_enabled:true`.
-10. `managed_send_task` → `seq=1, created:true`.
-11. В течение 30 с: `inbox.log` → маршрут/сессия, в MultiTool появился чат «Bridge: task_…»,
-    агент вызвал `append`, `delivery` → `delivered`.
-12. `revoke.py status` → `{"global": false, "tasks": []}` (или ожидаемый список).
+### 10.1 Безопасные проверки на действующем мосте
 
-Если шаг 11 не прошёл: проверить `peek` (есть ли сообщение), `managed_status`
-(`dispatch_enabled`), `state.json` (inflight), `first-turn-admit.log` (допуск),
-и только затем — логи CLI.
+```bash
+systemctl --user is-active bridge-pg-v2-ssh-shadow.service
+systemctl --user is-active bridge-pg-v2-taskboard.service
+systemctl --user is-active hermes-pg-stage39-keeper.timer
+systemctl --user show hermes-pg-tunnel-stage35jk.service \
+  -p ActiveState -p Restart -p NotifyAccess -p WatchdogUSec
+curl --noproxy '*' -fsS http://127.0.0.1:18777/ping
+curl --noproxy '*' -fsS http://127.0.0.1:18778/readyz
+python3 -I -B /home/kali/hermes-pg-stage39-operator-session/stage39.py status
+```
+
+Для Taskboard локально анонимный API должен отвечать HTTP 401,
+GET `/` показывает форму входа; после owner-login проверяется same-origin
+API без Basic URL. В текущем connector `managed_health` должен
+подтвердить соединение и допустимое состояние; `write_permit_present=true`
+проверяется отдельно, а `read_only=true` у диагностического actor CLI
+само по себе не доказывает запрет всех записей.
+
+На диске сравни несекретные SHA с источниками. Для нового receiver
+подтверди **не только** `sha256sum` файла, но и старт процесса MultiTool
+**после** его `mtime` либо доказательство загрузчика. Если MultiTool
+старше файла — код ещё не активирован; только владелец делает полный
+перезапуск GUI. Избегай второго одновременного потребителя.
+
+### 10.2 Тесты, НЕ в production
+
+```bash
+cd /home/kali/S960b-bridge-recovery/hermes_pg_bridge
+sha256sum --strict -c maintenance/SHA256SUMS
+python3 -IB maintenance/check_pins.py
+bash maintenance/check.sh
+bash maintenance/test_postgres.sh
+```
+
+`check.sh` — тесты Python, Node.js, синтаксис, source pins и manifest;
+`test_postgres.sh` — собственный одноразовый PostgreSQL 17 и настоящие
+конкурентные тесты с отдельными транзакциями. Не используй live
+`15433` для искусственных deadlock, рестартов, отмен или fault injection.
+В последнем цикле исправлений агент сообщил о 233 Python и 12 Node
+успешных тестах; цифра не заменяет свежий RC нового запуска.
+
+### 10.3 Обязательный acceptance для новой системы
+
+- 010 + 012 применены с проверенными владельцами и правами,
+  без DB secrets в отчёте;
+- локальные и внешние endpoints здоровья доступны, user services не
+  падают; SSH keepalive 15/6;
+- keeper active/valid, `last_renew` свежий, gate+permit действительны,
+  revocations сохранены;
+- receiver запущен **после** установки соответствующих файлов, ровно
+  один consumer, signed admission работает;
+- одна санкционированная контрольная задача на **тестовом диалоге**:
+  запись → claim → один SDK → один report → delivered с ожидаемыми seq,
+  без дубля. На действующем производственном мосте не создавать
+  тестовые сообщения без согласования с владельцем;
+- при неясном результате отчёта — только exact receipt reconcile,
+  при отменённом pre-SDK резерве — только точная безопасная очистка;
+- по завершении показать версии, SHA, результаты health/tests,
+  неснятые риски; не раскрывать логи и секреты.
 
 ---
 
-## 11. Аварийные состояния и лечение
+## 11. Карта известных инцидентов (28.11–22.12.2026)
 
-| Симптом | Причина | Действие |
+Исторический разбор: `INCIDENTS_2026-11-28_to_2026-12-22.md`.
+В нём остаются первоначальные формулировки «открыто»; это
+история на дату записи, а не инструкция обходить уже исправленную защиту.
+
+| № | Старая ошибка | Исправление / что проверять |
 |---|---|---|
-| `STAGE39_KEEPER_FAULT_REVOKED_BOTH` + `..._SOURCE_CHANGED` | правка запиненного файла без обновления пина | обновить пины (раздел 4), `start-continuous` |
-| `STAGE39_KEEPER_INACTIVE_NO_REARM` | сессия закрыта/в fault | `start-continuous` |
-| `managed_actor_unavailable` | исключение CLI (часто `bound_reservation_missing` или права) | смотреть `~/.local/state/bridge-pg-v2/diagnostics58.log` и `status` |
-| `stage34d_writes_not_armed` | нет gate/permit или истёк/невалиден | `stage39.py status`, при fault — `start-continuous` |
-| `hand_back_before_delivery` | отчёт ещё не прочитан ChatGPT | дождаться `delivered` |
-| `new_dialogue_missing_cursor` | первый входящий не seq=1/2 по правилам | проверить `first_receive.mjs`, `auto_admit`, маркер `enabled` |
-| `version_conflict` | конкурентная запись | перечитать `managed_status`, повторить с новой версией |
-| `stale_head` | устаревший `head` | новый `peek`, повторить |
-| `bound_state_untrusted` | `state.json` больше лимита или небезопасные права | проверить размер/права, см. 9.5 |
+| 1 | AppImage подменял Python и ломал psycopg: `managed_actor_unavailable` | ABI-совместимый venv import, отдельный CLI smoke |
+| 2 | Keeper не стартовал из-за прежнего `inflight`/`claim-intent` | Предстартовая проверка формы, безопасный reconcile; не очищать активные резервы |
+| 3 | `bound_reservation_missing` после раннего ACK | Контролируемый free-report при `delivered`, сохранённый binding |
+| 4 | Истёкший `leased` не переотдавался | `claim_message` с lease expiry и проверкой active head; SQL 012 |
+| 5 | Нестыковка SHA/manifest блокировала запись | Согласованные source pins, часть manifest advisory; критические проверки остаются строгими |
+| 6 | Короткий обрыв туннеля отзывал gate/permit | `STAGE39_HEALTH_DEGRADED_NO_RENEW`, допуск не обнуляется из-за одного блипа |
+| 7 | Ответ записан, но локальный резерв висит | Exact report/receipt reconciliation, legacy delivered path, безопасная pre-SDK cancel-retire |
+| 8 | Туннель умирал без восстановления | Supervisor `/readyz`, systemd `Restart=always` и `WatchdogSec=90` |
+| 9 | Taskboard `Failed to fetch` из credential URL | same-origin запросы, cookie-login без user:password@host |
+| 10 | CSP блокировал кнопку входа | Отдельный `login.js` при `script-src 'self'` |
+| 11 | Гонка версии → неопределённый исход report | Разбор `version_conflict`, точный post-commit status/body/seq без второй записи |
+| 12 | base36 `pgv2` ID конфликтовал с десятичным | Новый `pgv3` с десятичным task_seq и иным prefix, legacy fencing |
+| 13 | Устаревший `inflight` блокировал задания | Подтверждённые delivered/cancelled резервы снимаются по строгому receipt |
+| 14 | Обрыв DB SSH считался `not_armed` | Диагностика `bridge_database_unavailable` и keepalive 15/6 |
+| 15 | Два ChatGPT tasks подряд не проходили JS/owner admission | Python и receiver проверяют обе подписи, один запуск последнего seq=2 |
+
+Финальный декабрьский smoke после обновления подтвердил работу receiver,
+очистку двух ранее застрявших отменённых резервов, сохранение счётчиков
+попыток и штатную доставку следующего отчёта. Изолированные тесты
+конкуренции и восстановления не равнозначны намеренному аварийному
+испытанию живого production — не заявляй обратное.
 
 ---
 
-## 12. Что НЕ входит в публичный снимок (нужно иметь отдельно)
+## 12. При сбое: диагностика без ухудшения состояния
 
-- release-pyz шлюза (13 инструментов) — build-артефакт; исходники 11-инструментного шлюза
-  опубликованы, его достаточно для обмена сообщениями;
-- бинарь tunnel-клиента и control-plane ключ;
-- `opencode.json`, `conninfo`, pgpass, SSH-ключи, ключи подписи, permit/gate — создаются
-  локально по этому документу;
-- дампы БД и история диалогов.
+| Симптом | Куда смотреть / чего НЕ делать |
+|---|---|
+| `managed_send_not_armed` / `writes_not_armed` | `stage39 status`, keeper last tick, watchdog, permit/gate и owner policy; не создавать cap-файлы вручную |
+| `bridge_database_unavailable` / SSH exit 255 | SSH user unit, `15433`, соединение PG и private credentials; не считать автоматически ошибкой допуска |
+| `report_commit_unconfirmed` или connection lost after COMMIT | Проверить точный report receipt, seq, тело, version; **не** выполнять SDK заново |
+| `message_id_conflict` | Проверить pgv3/legacy ID и занятые seq; не выдумывать суффикс |
+| `bound_report_stale_turn` / `version_conflict` | Новый head и status, проверить наличие уже записанного отчёта |
+| `leased`, срок истёк | Проверить live state и безопасный claim retry; stale token не имеет права ACK |
+| `reserved` при `cancelled` | Только pre-SDK exact receipt позволяет снять локальный резерв; `seen` не двигать |
+| `prompt_attempted` без подтверждения | HOLD и разбор history/status, без повторного запуска |
+| `new_dialogue_ambiguous_prior` | Сверить seq1+seq2, Ed25519, distinct message IDs и активный owner admission |
+| Keeper `SOURCE_CHANGED` | Проверить SHA фактически загруженных и установленных исходников; не отключать проверки |
+| `STAGE39_HEALTH_DEGRADED_NO_RENEW` | Проверить `/ping`/`/readyz` и свежесть last_renew; существующий допуск имеет TTL |
+| Taskboard форма есть, API 401 | До входа это норма; проверить cookie, login.js/CSP, а не возвращать Basic auth |
+| После установки плагина поведение старое | Проверить PID/start-time vs mtime; нужен штатный перезапуск MultiTool владельцем |
 
-Всё перечисленное восстанавливается заново; потеря перечисленного не блокирует подъём моста
-с нуля.
+При любом восстановлении фиксируй факты: активный process, timestamp,
+два-три несекретных SHA, server state, причина отказа и выполненный
+rollback. Не сбрасывай очередь, `last_seq`, `next_actor`, `seen`,
+`inflight` или permit ради прохождения health-check.
+
+**Примечание об установщике:** установка нескольких отдельных файлов
+не является одной атомарной транзакцией. Возможен частично обновлённый
+набор после сбоя записи каталога. Делай приватную пофайловую резервную
+копию, сверку старого SHA до каждого replace, согласованный pin-update,
+проверку всех новых SHA и явный rollback при неполном наборе. Нельзя
+безоговорочно использовать `maintenance/local_release.py` как средство
+безопасного полного reinstall на живом хосте.
+
+---
+
+## 13. Что отсутствует в Git и что нельзя восстановить «из воздуха»
+
+- Секреты БД, SSH/private signing keys, host fingerprint trust,
+  local MCP key и tunnel control-plane credentials;
+- установленный release-pyz с 13 инструментами, внешний tunnel-client,
+  разрешённая регистрация коннектора и действующая tunnel identity;
+- PostgreSQL **данные**, история диалогов, outbox/binding, owner admissions
+  и снятые фактические server receipts;
+- SQLite reservations и receiver `state.json` (для продолжения старых задач);
+- содержимое `opencode.json` и привязка его SHA к keeper session/policy.
+
+Для чистого старта допускается новая идентичность с новыми пустыми
+диалогами после полной регистрации. Для восстановления истории/доставок
+нужны независимые целостные backups, согласованные по времени. Смена
+ключей или восстановление лишь одной стороны без пересоздания доверия
+ломает старые подписи и подключения; **не считай такую операцию
+безопасной миграцией**.
+
+**Итоговый формат отчёта AI-агента:** выбранный режим A/B/C, commit HEAD,
+база/миграции и их проверки, источник секретов (без самих секретов),
+загруженные SHA и процессы, статус keeper/SSH/MCP/receiver/Taskboard,
+результаты offline-тестов, по одному точному доказательству отправки и
+доставки, остающиеся ограничения и rollback plan. Не скрывай FAILED,
+UNTESTED или отличие source tree от реально запущенного кода.
