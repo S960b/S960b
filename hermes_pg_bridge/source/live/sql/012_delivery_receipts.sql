@@ -32,7 +32,7 @@ BEGIN
     (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc
      WHERE oid='bridge.claim_message(text,bigint,text,text,integer)'::regprocedure
        AND proowner='bridge_owner'::regrole AND prosecdef)
-     IS DISTINCT FROM '52de149ceb4876dca8089f987e95a9a0ab77958d9e538c81fcd17974d2481fc5' THEN
+     IS DISTINCT FROM '13ff80442fb2e726a7bdd245add74f1949f812a3231061c88c0f0e275b9f85a4' THEN
    RAISE EXCEPTION 'source drift in claim_message';
  END IF;
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc
@@ -162,7 +162,7 @@ BEGIN
    lease_token=pg_catalog.gen_random_uuid(), lease_owner=p_consumer,
    lease_until=clock_timestamp() + make_interval(secs=>p_lease_seconds)
  WHERE delivery_id=o.delivery_id RETURNING * INTO o;
- RETURN jsonb_build_object('claimed',true,'delivery_id',o.delivery_id,
+ RETURN jsonb_build_object('claimed',true,'report_format',3,'delivery_id',o.delivery_id,
   'lease_token',o.lease_token,'lease_owner',o.lease_owner);
 END
 $$;

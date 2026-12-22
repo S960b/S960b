@@ -322,7 +322,7 @@ function cli(request, timeoutMs = CLI_TIMEOUT_MS) {
     child.stdout.on("data", (b) => {
       if (timedOut) return;
       outBytes += b.length;
-      if (outBytes > 250_000) {
+      if (outBytes > (op === "view" ? 1_048_576 : 250_000)) {
         timedOut = true;
         chunks.length = 0;
         try { child.kill("SIGKILL"); } catch {}
@@ -349,13 +349,15 @@ function cli(request, timeoutMs = CLI_TIMEOUT_MS) {
   });
 }
 
-function managedReportId(taskId, seq) {
+function managedReportId(taskId, seq, format = 3) {
   if (!/^task_[0-9a-f]{32}$/.test(taskId) ||
       !Number.isSafeInteger(seq) || seq < 1) throw new Error("managed_report_id_invalid");
+  if (format === 2)
+    return "pgv2-mg-" + taskId.slice(5) + "-" + seq.toString(36) + "-report";
+  if (format !== 3) throw new Error("managed_report_format_unknown");
   return "pgv3-mg-" + taskId.slice(5) + "-" + seq + "-report";
 }
-function buildPrompt(dialog, message) {
-  const reportId = managedReportId(dialog.task_id, message.seq);
+function buildPrompt(dialog, message, reportId) {
   return [
     "PostgreSQL Managed Bridge. Диалог " + dialog.task_id + ".",
     "Входящее задание seq=" + message.seq + ", message_id=" + message.message_id + ".",
@@ -470,8 +472,10 @@ async function dispatch(ctx, dialog, message, state) {
   if (lease?.claimed !== true || typeof lease.lease_token !== "string" ||
       !lease.lease_token || !Number.isSafeInteger(lease.delivery_id) || lease.delivery_id <= 0)
     throw new Error("managed_claim_receipt_uncertain");
+  // Older databases accept only base36. Persist the exact choice across restarts.
+  const reportId = managedReportId(key, message.seq, lease.report_format ?? 2);
   state.inflight[key] = { seq: message.seq, message_id: message.message_id,
-                         report_id: managedReportId(key, message.seq),
+                         report_id: reportId,
                          phase: "reserved", delivery_id: lease.delivery_id,
                          lease_token: lease.lease_token };
   saveState(ctx.paths, state);
@@ -535,7 +539,7 @@ async function dispatch(ctx, dialog, message, state) {
   const send = (directory) => {
     const request = ctx.client.session.prompt({
       path: { id: sessionID }, query: { directory },
-      body: { parts: [{ type: "text", text: buildPrompt(dialog, message) }] },
+      body: { parts: [{ type: "text", text: buildPrompt(dialog, message, reportId) }] },
     });
     let timer;
     const timeout = new Promise((_, reject) => {
@@ -591,7 +595,8 @@ function confirmedMtResponseAfter(snapshot, taskId, reserved) {
   // Legacy reservations have no report_id. Keep their positional proof
   // for old noncanonical replies, but never relax a new reservation.
   if (Object.hasOwn(reserved, "report_id") &&
-      reserved.report_id !== managedReportId(taskId, reserved.seq)) return false;
+      reserved.report_id !== managedReportId(taskId, reserved.seq) &&
+      reserved.report_id !== managedReportId(taskId, reserved.seq, 2)) return false;
   const answered = snapshot.history.find((m) =>
     m?.seq === reserved.seq + 1 && m.from === "mt" && m.to === "chatgpt" &&
     m.kind === "report" && typeof m.message_id === "string" && m.message_id &&

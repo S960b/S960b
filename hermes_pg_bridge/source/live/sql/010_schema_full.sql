@@ -822,7 +822,7 @@ BEGIN
    lease_token=pg_catalog.gen_random_uuid(), lease_owner=p_consumer,
    lease_until=clock_timestamp() + make_interval(secs=>p_lease_seconds)
  WHERE delivery_id=o.delivery_id RETURNING * INTO o;
- RETURN jsonb_build_object('claimed',true,'delivery_id',o.delivery_id,
+ RETURN jsonb_build_object('claimed',true,'report_format',3,'delivery_id',o.delivery_id,
   'lease_token',o.lease_token,'lease_owner',o.lease_owner);
 END
 $$;

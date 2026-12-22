@@ -47,7 +47,7 @@ function fixture() {
       assert.ok(req.body.parts[0].text.includes(mid));
     }}},cliCall:async req=>{
       ops.push(req.op);
-      if(req.op==='claim') return {claimed:true,delivery_id:4,lease_token:'a'.repeat(36)};
+      if(req.op==='claim') return {claimed:true,report_format:3,delivery_id:4,lease_token:'a'.repeat(36)};
       if(req.op==='authorize') return {authorized:true};
       if(req.op==='view') return page;
       if(req.op==='ack') return {acked:ctx.ack};
@@ -95,4 +95,17 @@ test('ambiguous SDK timeout cannot clear the reservation',async()=>{
   assert.equal(f.state.inflight[tid].phase,'prompt_attempted');
   assert.deepEqual(f.journal,['intent']);
   assert.ok(!f.ops.includes('ack'));
+});
+test('pre-migration server keeps the old identifier for this lease',async()=>{
+  const f=fixture(), call=f.ctx.cliCall;
+  f.ctx.cliCall=async req=>{
+    const value=await call(req);
+    if(req.op==='claim') delete value.report_format;
+    return value;
+  };
+  const expected='pgv2-mg-'+tid.slice(5)+'-11-report';
+  f.page.history[0].message_id=expected;
+  f.ctx.client.session.prompt=async req=>assert.ok(req.body.parts[0].text.includes(expected));
+  f.ctx.ack=true;
+  assert.equal(await f.run(),true);
 });

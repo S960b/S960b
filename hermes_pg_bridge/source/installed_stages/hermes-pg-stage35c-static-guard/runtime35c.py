@@ -190,7 +190,8 @@ def ack_report(tid,seq,mid,expected_sha256):
             before=cur.fetchone()['result']
             need(isinstance(before,dict),'report_receipt_missing')
             if before.get('status')=='delivered':return {'acked':True,'already_delivered':True}
-            need(before.get('status')=='pending','report_not_pending')
+            # Only SQL can distinguish an active lease from an expired one.
+            need(before.get('status') in ('pending','leased'),'report_not_pending')
             cur.execute('SELECT bridge.cg_claim_managed_report(%s,%s,%s,%s,%s) AS result',
                         (tid,seq,mid,CONSUMER,180))
             claimed=cur.fetchone()['result']

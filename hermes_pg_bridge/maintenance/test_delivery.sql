@@ -20,7 +20,7 @@ DECLARE
  did bigint; tok uuid;
 BEGIN
  lease:=bridge.ag_claim_managed_message(tid,37,'t37','mt-pg-managed',300);
- ASSERT lease->>'claimed'='true';
+ ASSERT lease->>'claimed'='true' AND lease->>'report_format'='3';
  ASSERT bridge.ag_claim_managed_message(tid,37,'t37','mt-pg-managed',300)->>'claimed'='false';
  did:=(lease->>'delivery_id')::bigint; tok:=(lease->>'lease_token')::uuid;
  BEGIN
