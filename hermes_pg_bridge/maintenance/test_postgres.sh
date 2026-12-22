@@ -18,4 +18,4 @@ unset PGHOST PGHOSTADDR PGPORT PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSWORD PGPA
 "$bin/initdb" -D "$tmp/data" --no-locale -E UTF8 -U postgres --auth-local=trust --auth-host=reject >/dev/null
 "$bin/pg_ctl" -D "$tmp/data" -l "$tmp/log" -o "-c listen_addresses='' -k $tmp -p 55439" -w start
 "$bin/psql" -X -q -v ON_ERROR_STOP=1 -h "$tmp" -p 55439 -U postgres -d postgres \
-  -f "$base" -f "$migration" -f "$migration" -f test_delivery.sql
+  -f "$base" -f "$migration" -f "$migration" -f test_delivery.sql -f test_delivery_invariants.sql
