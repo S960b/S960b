@@ -199,3 +199,32 @@ test('legacy seq 37 needs exact pair and delivered receipt, never another prompt
     assert.deepEqual(calls,['modern','bad pair','invalid'].includes(mode)?['view']:['view','delivery']);
   }
 });
+
+test('only an exact terminal cancellation before SDK clears a reservation without ACK',async()=>{
+  for (const mode of ['cancelled','wrong-id','leased','pending','missing','unknown',
+                       'prompt_attempted','create_attempted','bad-intent','save-error','no-intent']) {
+    const f=fixture(), ops=[];
+    const row={seq:37,message_id:'t37',phase:mode.endsWith('_attempted')?mode:'reserved',delivery_id:4};
+    f.state.inflight[tid]=row;
+    f.state.seen[tid]=35;
+    f.ctx.cliCall=async q=>{
+      ops.push(q.op);
+      if(q.op!=='delivery'||mode==='unknown') throw Error('unavailable');
+      if(mode==='missing') return null;
+      return {delivery_id:mode==='wrong-id'?5:4,status:['leased','pending'].includes(mode)?mode:'cancelled'};
+    };
+    f.sandbox.stage37b2cIntentPresent=()=>mode!=='no-intent';
+    f.sandbox.stage37b2cClearAfterAck=(t,n,id)=>{
+      assert.deepEqual([t,n,id],[tid,37,'t37']);
+      if(mode==='bad-intent') throw Error('intent_mismatch');
+    };
+    if(mode==='save-error') f.sandbox.saveState=()=>{if(!f.state.inflight[tid]) throw Error('write_failed')};
+    const clear=['cancelled','no-intent'].includes(mode);
+    if(mode==='bad-intent'||mode==='save-error') await assert.rejects(f.reconcile(),/intent_mismatch|write_failed/);
+    else assert.equal(await f.reconcile(),clear,mode);
+    assert.equal(f.state.seen[tid],35);
+    assert.equal(f.state.inflight[tid],clear?undefined:row);
+    assert.ok(ops.every(op=>['view','delivery'].includes(op)));
+    if(clear) assert.deepEqual(ops,['delivery']);
+  }
+});

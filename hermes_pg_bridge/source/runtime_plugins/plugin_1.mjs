@@ -651,6 +651,27 @@ async function reconcileAnsweredInflight(ctx, state, dialog) {
       reserved.reconcile_checked_ms > now - INFLIGHT_RECONCILE_MS) return false;
   reserved.reconcile_checked_ms = now;
   saveState(ctx.paths, state);
+  // Only the pre-SDK phase can be retired without a report. A cancelled
+  // outbox row is terminal. It is not a successful delivery.
+  if (reserved.phase === "reserved" && Number.isSafeInteger(reserved.delivery_id) &&
+      reserved.delivery_id > 0) {
+    let receipt;
+    try {
+      receipt = await ctx.cliCall({op:"delivery", task_id:taskId, seq:reserved.seq});
+    } catch { return false; }
+    if (receipt?.delivery_id !== reserved.delivery_id) return false;
+    if (receipt.status === "cancelled") {
+      if (state.inflight[taskId] !== reserved) return false;
+      // This helper only unlinks an exact local intent. No SQL ACK or cursor advance.
+      if (stage37b2cIntentPresent(taskId))
+        stage37b2cClearAfterAck(taskId, reserved.seq, reserved.message_id);
+      delete state.inflight[taskId];
+      try { saveState(ctx.paths, state); }
+      catch (err) { state.inflight[taskId] = reserved; throw err; }
+      ctx.log("managed_cancelled_reservation_retired " + taskId + " seq=" + reserved.seq);
+      return true;
+    }
+  }
   try {
     if (!await readBoundReport59(ctx, taskId, reserved)) return false;
   } catch {
