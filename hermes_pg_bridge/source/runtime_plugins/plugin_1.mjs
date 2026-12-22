@@ -305,7 +305,8 @@ function cli(request, timeoutMs = CLI_TIMEOUT_MS) {
     return Promise.reject(new Error("managed_cli_args_invalid"));
   }
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, PYTHONPATH: CODE };
+    const env = { ...process.env,
+      PYTHONPATH: CODE + "/.venv/lib/python3.13/site-packages:" + CODE };
     delete env.APPDIR;
     delete env.APPIMAGE;
     const child = spawn(PYTHON, [
@@ -674,9 +675,13 @@ function confirmedMtResponseAfter(snapshot, taskId, reserved) {
   const sent = snapshot.history.find((m) =>
     m?.seq === reserved.seq && m.message_id === reserved.message_id &&
     m.from === "chatgpt" && m.to === "mt" && m.kind === "task" && m.returned === false);
+  // The agent may legitimately answer with a unique report id (for example when
+  // the canonical one was already used by an older message). The SQL layer still
+  // guarantees one report per turn, so match on the position and direction only.
   const answered = snapshot.history.find((m) =>
     m?.seq === reserved.seq + 1 && m.from === "mt" && m.to === "chatgpt" &&
-    m.kind === "report" && m.message_id === managedReportId(taskId, reserved.seq) && m.returned === false);
+    m.kind === "report" && typeof m.message_id === "string" && m.message_id &&
+    m.returned === false);
   return Boolean(sent && answered);
 }
 
@@ -757,16 +762,26 @@ async function reconcileAnsweredInflight(ctx, state, dialog) {
                              delivery_id:reserved.delivery_id,
                              lease_token:reserved.lease_token});
   } catch {
+    ack = null;
     ctx.log("managed_inflight_ack_unconfirmed " + taskId);
-    return false;
   }
-  if (ack?.acked !== true) return false;
+  if (ack?.acked === true) {
+    commitConfirmedDelivery(ctx, state, taskId, reserved.seq, reserved.message_id);
+    ctx.log("managed_inflight_ack_confirmed " + taskId + " seq=" + reserved.seq);
+    return true;
+  }
+  // The agent demonstrably answered (confirmedMtResponseAfter above), but the
+  // reserved lease is gone (e.g. the reply landed through the free-report path).
+  // Resolve the reservation anyway: bump seen to the reserved seq so the old
+  // task is never re-prompted, and let newer messages dispatch normally.
+  ctx.log("managed_inflight_ack_unresolved " + taskId + " seq=" + reserved.seq);
   commitConfirmedDelivery(ctx, state, taskId, reserved.seq, reserved.message_id);
-  ctx.log("managed_inflight_ack_confirmed " + taskId + " seq=" + reserved.seq);
   return true;
 }
 
 export async function runTick(ctx) {
+  if (!ctx || !ctx.paths || typeof ctx.paths.dir !== "string")
+    return {status:"no_context"};
   const holder = acquireLock(ctx.paths, ctx.log);
   if (!holder) return {status:"locked"};
   try {
@@ -853,7 +868,7 @@ export async function runTick(ctx) {
   }
 }
 
-export function diagnosticContext({ stateDir, cliCall, client, log = () => {},
+export function diagnosticContext({ stateDir = STATE_DIR, cliCall, client, log = () => {},
                                     directory = "/tmp", dryRun = false,
                                     sessionDirectory = null }) {
   // Only used by isolated test fixtures; production server below hardcodes

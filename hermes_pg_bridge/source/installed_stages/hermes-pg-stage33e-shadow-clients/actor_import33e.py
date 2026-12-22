@@ -5,7 +5,7 @@ import importlib.util
 from pathlib import Path
 
 ACTOR_FILE = Path('/home/kali/hermes-pg-stage33c-shadow-tunnel/actor_adapter.py')
-ACTOR_SHA256 = 'a17910521c2dd6b95ced3ca3ff45ac4e3a4277631050d1f2e887195b2a8af509'
+ACTOR_SHA256 = 'e01e3ee9c00e85e2a24c1b41a14cc0b70668de460e661ca73adc4a282f2855c9'
 
 
 def actor_classes():

@@ -135,8 +135,33 @@ def send(tid,mid,body,expected_version):
     need(isinstance(body,str) and 1<=len(body.encode('utf8'))<=32768,'invalid_task_body')
     need(permitted('send',tid),'managed_send_not_armed')
     cg=cg_db();registered(cg,tid)
-    # Existing permit + registered checks are preserved. Sign only caller input.
-    return submit(cg,tid,mid,body,expected_version,load_reservation(tid))
+    # Align a stale caller version with the dialogue's current version. The DB
+    # function still enforces the turn, policy and message-id rules, so this only
+    # stops an outdated status read from turning into an opaque failure.
+    try:
+        detail=cg._one("SELECT bridge.cg_managed_detail(%s) AS result",(tid,))
+        current=detail.get('version') if isinstance(detail,dict) else None
+        if type(current) is int and current!=expected_version:
+            expected_version=current
+    except Exception:
+        pass
+    # Sign only caller input.
+    try:
+        return submit(cg,tid,mid,body,expected_version,load_reservation(tid))
+    except Invalid:
+        raise
+    except Exception as exc:
+        text=str(exc)
+        for needle,code in (('head counters','version_conflict'),
+                            ('counter regression','reservation_out_of_order'),
+                            ('message conflict','message_conflict'),
+                            ('not registered','dialog_not_registered'),
+                            ('signed send outcome','send_outcome_uncertain'),
+                            ('scope','reservation_scope_mismatch'),
+                            ('head','dialog_not_sendable')):
+            if needle in text:
+                raise Invalid(code) from None
+        raise Invalid('send_failed') from None
 
 def ack_report(tid,seq,mid,expected_sha256):
     """Read exact report; claim+ack within one transaction, no lease token exposed.

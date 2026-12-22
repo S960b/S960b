@@ -22,4 +22,35 @@ export MCP_SERVER_URL='http://127.0.0.1:18777/mcp'
 export MCP_OAUTH_DISCOVERY='disabled'
 export MCP_EXTRA_HEADERS='X-Bridge-Local-Key: file:/home/kali/.config/bridge-pg-v2/managed-mcp-local-key35c'
 # Existing identity preserved. Never send credential value through stdout.
-exec "$BIN" run --health.listen-addr 127.0.0.1:18778
+# F18: verify the pinned executable before every managed tunnel launch.
+if [ ! -f "$BIN" ] || [ -L "$BIN" ] || [ "$(/usr/bin/sha256sum -- "$BIN" | /usr/bin/cut -d' ' -f1)" != "4919b37dc9da3dc6e39a78e271a6b6984c11b6f16b481d603b976f538a9ed87d" ]; then
+  printf '%s\n' 'MANAGED_TUNNEL_BINARY_DRIFT' >&2
+  exit 2
+fi
+# Supervise the client inside the unit instead of bolting a separate timer on top.
+# While /readyz answers, systemd's watchdog is fed; after three consecutive failed
+# probes the supervisor exits non-zero and systemd (Restart=always) restarts it.
+"$BIN" run --health.listen-addr 127.0.0.1:18778 &
+child=$!
+trap 'kill "$child" 2>/dev/null || true' TERM INT EXIT
+fails=0
+while kill -0 "$child" 2>/dev/null; do
+  if /usr/bin/curl -sf -o /dev/null --max-time 3 --noproxy '*' \
+       http://127.0.0.1:18778/readyz; then
+    fails=0
+    /usr/bin/systemd-notify WATCHDOG=1 2>/dev/null || true
+  else
+    fails=$((fails + 1))
+    if [ "$fails" -ge 3 ]; then
+      printf '%s\n' 'MANAGED_TUNNEL_HEALTH_LOST' >&2
+      kill "$child" 2>/dev/null || true
+      sleep 2
+      kill -9 "$child" 2>/dev/null || true
+      wait "$child" 2>/dev/null || true
+      exit 1
+    fi
+  fi
+  sleep 10
+done
+wait "$child"
+exit $?

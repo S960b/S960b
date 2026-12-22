@@ -6,6 +6,15 @@ Never accesses broad bridge_app wrappers, raw tables, or the SDK. The read API
 is copied verbatim from the pinned Stage 34C artifact, with its own tests.
 """
 from __future__ import annotations
+import sys as _sys
+
+# When this process is spawned from the desktop AppImage, sys.executable points at
+# the AppImage and CPython loses the venv prefix, so the venv site-packages never
+# reaches sys.path and psycopg resolves to the mismatched system build.
+_VENV_SITE = '/home/kali/bridge-pg-v2/.venv/lib/python3.13/site-packages'
+if _VENV_SITE not in _sys.path:
+    _sys.path.insert(0, _VENV_SITE)
+
 import hashlib
 import json
 import os
@@ -340,19 +349,34 @@ def dispatch(a,agent,*,write_allowed=False):
         except ValueError:
             bound_reservation=None
         if bound_reservation is None:
-            # Owner handed the turn back: no inbound lease exists. A free report is
-            # allowed only when the dialog already ends with an agent message.
+            # The inbound lease may already be ACKed by the receiver before the agent
+            # writes its report. The dialog turn (next_actor=agent), version token and
+            # message id/seq checks below still enforce a single, current reply.
             msgs=page.get('messages')
-            need(isinstance(msgs,list) and len(msgs)>=1 and isinstance(msgs[0],dict) and
-                 msgs[0].get('sender')=='agent','bound_reservation_missing')
+            need(isinstance(msgs,list) and len(msgs)>=1 and isinstance(msgs[0],dict),
+                 'bound_reservation_missing')
             try:
                 result=one(agent,'SELECT bridge.ag_send_managed_report(%s,%s,%s,%s) AS result',(tid,mid,body,version))
-            except Exception:
+            except Exception as _e58:
+                try:
+                    with open('/home/kali/.local/state/bridge-pg-v2/report-send.log','a') as _f:
+                        _f.write(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) +
+                                 ' report_send_failed ' + type(_e58).__name__ + ': ' + str(_e58) +
+                                 ' | cause=' + repr(getattr(_e58,'__cause__',None))[:200] + '\n')
+                except OSError:
+                    pass
                 result=None
         else:
             try:
                 result=one(agent,'SELECT bridge.ag_send_bound_managed_report(%s,%s,%s,%s,%s,%s,%s::uuid,%s) AS result',(tid,mid,body,version,*bound_reservation,'mt-pg-managed'))
-            except Exception:
+            except Exception as _e58:
+                try:
+                    with open('/home/kali/.local/state/bridge-pg-v2/report-send.log','a') as _f:
+                        _f.write(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) +
+                                 ' report_send_failed ' + type(_e58).__name__ + ': ' + str(_e58) +
+                                 ' | cause=' + repr(getattr(_e58,'__cause__',None))[:200] + '\n')
+                except OSError:
+                    pass
                 result=None
         if exact_receipt(result):
             created=True

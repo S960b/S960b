@@ -15,7 +15,7 @@ C = HOME / 'hermes-pg-stage35c-static-guard'
 PYTHON = HOME / 'bridge-pg-v2/.venv/bin/python'
 PERMIT = HOME / '.config/bridge-pg-v2/managed-mcp-write-permit35c.json'
 PINS = {
-    'service35g.py':'ddaaf1788a515a152d565a74a01a30a2d625c291899629109537b98c9e5d8889',
+    'service35g.py':'067a290ef46151b0e2eec8ebb670e6b157496dfe577fc372755a4927d5433bbf',
     'stage35g.py':'ee62f7a6d0ed1ed301c18da2afd05579f13344827f136babb72c8bed7e07bdc5',
     'stream35g.py':'26f662f521f378f4d7d8009931737ad5f34f8df61c3503abbec2823e2c778f22',
 }

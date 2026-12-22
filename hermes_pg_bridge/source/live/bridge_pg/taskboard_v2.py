@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
+import time
 from urllib.parse import parse_qs
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 from socketserver import ThreadingMixIn
@@ -83,6 +84,38 @@ class App:
         except (ValueError,UnicodeError,OverflowError):
             return False
 
+    def _password_ok(self,password:str)->bool:
+        if not isinstance(password,str): return False
+        try:
+            hashed=hashlib.scrypt(password.encode(),salt=bytes.fromhex(self.auth['salt']),n=16384,r=8,p=1).hex()
+            return hmac.compare_digest(hashed,self.auth['digest'])
+        except (ValueError,OverflowError):
+            return False
+
+    def _session_token(self,now:int)->str:
+        mac=hmac.new(bytes.fromhex(self.auth['ticket_key']),
+                     f'owner\0{now}'.encode(),hashlib.sha256).hexdigest()
+        return f'owner.{now}.{mac}'
+
+    def _authed(self,env)->bool:
+        raw=env.get('HTTP_COOKIE','')
+        for part in raw.split(';'):
+            part=part.strip()
+            if not part.startswith('ptb='): continue
+            tok=part[4:]
+            pieces=tok.split('.')
+            if len(pieces)!=3 or pieces[0]!='owner' or not pieces[1].isdigit(): continue
+            if int(pieces[1]) < int(time.time()): continue
+            expect=hmac.new(bytes.fromhex(self.auth['ticket_key']),
+                            f'owner\0{pieces[1]}'.encode(),hashlib.sha256).hexdigest()
+            if hmac.compare_digest(expect,pieces[2]): return True
+        return False
+
+    def _session_cookie(self)->str:
+        expires=int(time.time())+12*3600
+        return ('ptb='+self._session_token(expires)+
+                '; Path=/; HttpOnly; SameSite=Lax; Max-Age='+str(12*3600))
+
     def _ticket(self,task_id:str,head:str,expires:int)->str:
         data=f'{task_id}\0{head}\0{expires}'.encode()
         return f'{expires}.{hmac.new(bytes.fromhex(self.auth["ticket_key"]),data,hashlib.sha256).hexdigest()}'
@@ -111,13 +144,32 @@ class App:
                 any(x=='HTTP_FORWARDED' or x.startswith('HTTP_X_FORWARDED_') for x in env) or
                 env.get('HTTP_ORIGIN') not in (None,*self.origins)):
                 raise BridgeError('boundary_rejected')
-            if not self.verify(env.get('HTTP_AUTHORIZATION')):
-                code,data=401,b'Authentication required'
-                headers['WWW-Authenticate']='Basic realm="PostgreSQL Bridge Taskboard v2", charset="UTF-8"'
-            elif method=='GET' and path in ('/','/taskboard.js','/taskboard.css') and not env.get('QUERY_STRING'):
-                filename={'/':'taskboard.html','/taskboard.js':'taskboard.js','/taskboard.css':'taskboard.css'}[path]
-                ctype='text/html; charset=utf-8' if path=='/' else ('text/javascript; charset=utf-8' if filename.endswith('.js') else 'text/css; charset=utf-8')
+            authed=self._authed(env)
+            if method=='GET' and path in ('/taskboard.js','/taskboard.css','/login.css','/login.js') and not env.get('QUERY_STRING'):
+                filename={'/taskboard.js':'taskboard.js','/taskboard.css':'taskboard.css','/login.css':'login.css','/login.js':'login.js'}[path]
+                ctype='text/javascript; charset=utf-8' if filename.endswith('.js') else 'text/css; charset=utf-8'
                 data=(ASSETS/filename).read_bytes();code=200
+            elif method=='POST' and path=='/login':
+                try:
+                    _n=int(env.get('CONTENT_LENGTH') or '0')
+                    body=env['wsgi.input'].read(_n if _n>0 else 0).decode('utf-8','replace')
+                except Exception:
+                    body=''
+                _q=parse_qs(body)
+                _u=(_q.get('username') or [''])[0]
+                _pw=(_q.get('password') or [''])[0]
+                if _u=='owner' and self._password_ok(_pw):
+                    headers['Set-Cookie']=self._session_cookie()
+                    code=200;ctype='application/json; charset=utf-8';data=_json({'ok':True})
+                else:
+                    code=401;ctype='application/json; charset=utf-8';data=_json({'ok':False,'error':'bad_credentials'})
+            elif not authed:
+                if method=='GET' and path=='/' and not env.get('QUERY_STRING'):
+                    ctype='text/html; charset=utf-8';data=(ASSETS/'login.html').read_bytes();code=200
+                else:
+                    code=401;ctype='application/json; charset=utf-8';data=_json({'ok':False,'error':'auth_required'})
+            elif method=='GET' and path=='/' and not env.get('QUERY_STRING'):
+                ctype='text/html; charset=utf-8';data=(ASSETS/'taskboard.html').read_bytes();code=200
             elif method=='GET' and path in ('/api/dialogs','/api/history'):
                 params=parse_qs(env.get('QUERY_STRING',''),strict_parsing=True)
                 if any(len(v)!=1 for v in params.values()):raise BridgeError('request_rejected')

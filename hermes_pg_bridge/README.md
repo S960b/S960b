@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · [Previous Git-based bridge](../hermes_chat_bridge/)
 
-**Status (2026-11-28): sanitized audit source snapshot published.** [Source scope](SOURCE_SCOPE.md) · [Manifest with provenance and exclusions](AUDIT_MANIFEST.json). This is not a private runtime backup.
+**Status (2026-12-22): sanitized audit source snapshot refreshed.** [Source scope](SOURCE_SCOPE.md) · [Manifest with provenance and exclusions](AUDIT_MANIFEST.json) · [Incident report 28.11–22.12](INCIDENTS_2026-11-28_to_2026-12-22.md). This is not a private runtime backup.
 
 [Independent audit checklist](AUDIT_REQUEST.md)
 

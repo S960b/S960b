@@ -795,7 +795,9 @@ BEGIN
    ON (m.task_id=x.task_id AND m.seq=x.seq) JOIN bridge.dialogs d ON d.task_id=x.task_id
  WHERE x.task_id=p_task_id AND x.seq=p_seq AND x.recipient='agent'
    AND m.message_id=p_message_id AND m.returned=false AND d.state='active'
-   AND d.next_actor='agent' AND x.status='pending' AND x.available_at <= clock_timestamp()
+   AND d.next_actor='agent'
+   AND (x.status='pending' OR (x.status='leased' AND x.lease_until < clock_timestamp()))
+   AND x.available_at <= clock_timestamp()
  FOR UPDATE OF x;
  IF NOT FOUND THEN RETURN jsonb_build_object('claimed',false); END IF;
  UPDATE bridge.outbox SET status='leased', attempts=attempts+1,

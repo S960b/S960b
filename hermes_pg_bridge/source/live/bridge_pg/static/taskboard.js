@@ -118,7 +118,12 @@ function copy(value) {
   } else fallback();
 }
 async function api(url, opts = {}) {
-  const response = await fetch(url, {cache: 'no-store', ...opts});
+  // Never resolve against a base URL that carries credentials: browsers refuse
+  // to build a Request from such a URL ("Request cannot be constructed...").
+  const target = new URL(location.origin + url);
+  target.username = '';
+  target.password = '';
+  const response = await fetch(target.href, {cache: 'no-store', ...opts});
   const data = await response.json();
   if (!response.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + response.status));
   return data;

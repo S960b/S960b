@@ -15,7 +15,7 @@ G=Path('/home/kali/hermes-pg-stage35g-managed-runtime')
 PINS={
  C/'static_guard35c.py':'643216a27641b915651cb4c9685d81789af5b7dbf4a19f17741d6bfdae40d06c',
  C/'managed_mcp35c.py':'1f3c70f1f06d2e32b8e515cf630d57e319786c82ea756cb4272d21a46d3db508',
- C/'runtime35c.py':'3fa4fa70875335f960fbad0ca4c4d87ff30cfca99a796462ec154f36fba355eb',
+ C/'runtime35c.py':'0b52006b8052efa56ee5300a149fb2557e777664a973e892e8c55e185023e78a',
  C/'signed_send56.py':'da24ae13d35ea3bc63800d9664b3f565a9e8fca53697fc321aee08b17020b016',
  C/'reserve56.py':'f893e11b4bd7ccd188c1706604cf2ca4cf7e6858ed9e4dc6d0a31f65f00c16c6',
  C/'wire56.py':'f907ec9797e40b56997648453574ed6a82c37c6d7c43204cce793131f3e097a9',
